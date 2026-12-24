@@ -1,9 +1,9 @@
--- CharForever 1.3.15
+-- CharForever 1.3.16
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.15"
+local VERSION = "1.3.16"
 local ADDON = "CharForever"
 
 local frame
@@ -3912,6 +3912,47 @@ pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_NAME_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "MODIFIER_STATE_CHANGED")
+-- Shapeshift/form changes (druid forms, etc.): refresh the
+-- 3D model so leaving Tree Form shows the character again
+-- without closing/reopening the sheet.
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UPDATE_SHAPESHIFT_FORM")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UPDATE_SHAPESHIFT_FORMS")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_MODEL_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_DISPLAYPOWER")
+
+-- The form event can fire a moment before the new model is
+-- ready, so refresh once immediately and again shortly
+-- after (0.15s and 0.6s) to catch the settled model.
+local modelRefreshTimers = {}
+local function ScheduleModelRefresh()
+    modelRefreshTimers = { 0.15, 0.6 }
+    eventFrame:SetScript("OnUpdate", function(self, elapsed)
+        local remaining = {}
+        for _, delay in ipairs(modelRefreshTimers) do
+            delay = delay - elapsed
+            if delay <= 0 then
+                if frame and frame:IsShown() then
+                    RefreshModel()
+                    RefreshAll()
+                    if frame.portrait then
+                        SetPortraitTexture(frame.portrait,
+                            "player")
+                    end
+                end
+            else
+                remaining[#remaining + 1] = delay
+            end
+        end
+        modelRefreshTimers = remaining
+        if #remaining == 0 then
+            self:SetScript("OnUpdate", nil)
+        end
+    end)
+end
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "PLAYER_REGEN_ENABLED" then
@@ -3968,6 +4009,17 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
     end
     if event == "PLAYER_PORTRAIT_UPDATE" and frame and frame.portrait then
         SetPortraitTexture(frame.portrait, "player")
+    end
+    if event == "UPDATE_SHAPESHIFT_FORM" or
+        event == "UPDATE_SHAPESHIFT_FORMS" or
+        (event == "UNIT_DISPLAYPOWER" and arg1 == "player") or
+        (event == "UNIT_MODEL_CHANGED" and arg1 == "player") then
+        if frame and frame:IsShown() then
+            RefreshModel()
+            RefreshAll()
+            ScheduleModelRefresh()
+        end
+        return
     end
     if frame and frame:IsShown() then
         if event == "PLAYER_EQUIPMENT_CHANGED" then

@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.15
+Version: 1.3.16
 
 ## Install
 
@@ -33,7 +33,9 @@ Version: 1.3.15
   FontAwesome buttons sit in a row centered over the paperdoll
   under the class/level line (title and class line centered the
   same way), staying centered with the side panel expanded or
-  collapsed (icons in `media/`).
+  collapsed (icons in `media/`). The model refreshes
+  automatically when you shapeshift (for example leaving
+  Tree Form) while the sheet is open.
 - Small gold swap arrows beside every equipment slot (right side
   of the left column, left side of the right column, above the
   weapons) open a dark/gold list of equippable bag items for
