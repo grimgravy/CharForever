@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.6
+Version: 1.3.7
 
 ## Install
 
@@ -28,8 +28,9 @@ Version: 1.3.6
   arrow buttons to rotate and circular arrow to reset. Hold a
   magnifier or arrow button down to keep zooming/rotating
   continuously; reset is a single click. The five gold
-  FontAwesome buttons sit in a centered row under the class/level
-  line (icons in `media/`).
+  FontAwesome buttons sit in a row centered under the class/level
+  line at the top of the window, recentering when the side panel
+  is collapsed (icons in `media/`).
 - Small gold swap arrows beside every equipment slot (right side
   of the left column, left side of the right column, above the
   weapons) open a dark/gold list of equippable bag items for

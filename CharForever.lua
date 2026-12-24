@@ -1,9 +1,9 @@
--- CharForever 1.3.6
+-- CharForever 1.3.7
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.6"
+local VERSION = "1.3.7"
 local ADDON = "CharForever"
 
 local frame
@@ -42,6 +42,7 @@ local ShowSetIconPicker
 local titlesChild, titlesEmptyText, currentTitleText
 local titleRows = {}
 local expandButton, expandText
+local modelButtonRow
 local ApplySidePanel
 local pendingSidePanelOpen
 
@@ -1819,6 +1820,14 @@ ApplySidePanel = function(open)
         classText:SetPoint("TOP", frame, "TOP",
             open and -90 or 0, -34)
     end
+    if modelButtonRow then
+        -- Keep the model buttons centered under the title:
+        -- offset with the wide window, dead center of the
+        -- narrow window when the side panel is collapsed.
+        modelButtonRow:ClearAllPoints()
+        modelButtonRow:SetPoint("TOP", frame, "TOP",
+            open and -90 or 0, -64)
+    end
     if expandText then
         expandText:SetText(open and "<" or ">")
     end
@@ -3198,25 +3207,30 @@ local function CreateMainFrame()
     CreateSwapMenu()
 
     -- Centered row under the class/level line, like Forever.
-    -- Five 26px buttons with 4px gaps span x 175-321 in the doll,
-    -- centered on the subtitle above.
-    CreateModelButton(doll, "zoomin", 175, -6, function(elapsed)
+    -- Five 26px buttons with 4px gaps span 146px; the row is
+    -- anchored by its top-center to the title center and
+    -- recentered by ApplySidePanel when the panel collapses.
+    modelButtonRow = CreateFrame("Frame", nil, frame)
+    modelButtonRow:SetWidth(146)
+    modelButtonRow:SetHeight(22)
+    modelButtonRow:SetPoint("TOP", frame, "TOP", -90, -64)
+    CreateModelButton(modelButtonRow, "zoomin", 0, 0, function(elapsed)
         zoom = math.min(0.8, zoom + (elapsed and elapsed * 0.9 or 0.15))
         model:SetPosition(zoom, 0, -0.05)
     end, "Zoom in (hold)", true)
-    CreateModelButton(doll, "zoomout", 205, -6, function(elapsed)
+    CreateModelButton(modelButtonRow, "zoomout", 30, 0, function(elapsed)
         zoom = math.max(-1.2, zoom - (elapsed and elapsed * 0.9 or 0.15))
         model:SetPosition(zoom, 0, -0.05)
     end, "Zoom out (hold)", true)
-    CreateModelButton(doll, "rotleft", 235, -6, function(elapsed)
+    CreateModelButton(modelButtonRow, "rotleft", 60, 0, function(elapsed)
         rotation = rotation - (elapsed and elapsed * 2.0 or 0.35)
         model:SetRotation(rotation)
     end, "Rotate left (hold)", true)
-    CreateModelButton(doll, "rotright", 265, -6, function(elapsed)
+    CreateModelButton(modelButtonRow, "rotright", 90, 0, function(elapsed)
         rotation = rotation + (elapsed and elapsed * 2.0 or 0.35)
         model:SetRotation(rotation)
     end, "Rotate right (hold)", true)
-    CreateModelButton(doll, "reset", 295, -6, function()
+    CreateModelButton(modelButtonRow, "reset", 120, 0, function()
         rotation, zoom = 0, 0.45
         RefreshModel()
     end, "Reset view")
