@@ -56,7 +56,7 @@ Version: 1.3.11
   again cancels a queued open).
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
-  armor), Primary Attributes (total with base+bonus, e.g. 123 (80+43)), Melee, Ranged, Spell, Defense and
+  armor), Primary Attributes, Melee, Ranged, Spell, Defense and
   Resistances. Hover any stat row (Bonus Healing included) for an explanation tooltip, like the default character sheet. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
   Reputation (expandable faction list with standing and
