@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.2.0
+Version: 1.3.0
 
 ## Install
 
@@ -42,19 +42,31 @@ Version: 1.2.0
   movement speed, level, experience, rested, average item level,
   armor), Primary Attributes, Melee, Ranged, Spell, Defense and
   Resistances. Updates live as gear and stats change.
-- Tabs at the top right: Character, Equipment Sets, Reputation
-  (expandable faction list with standing and progress) and
-  Currency (honor, arena points, lifetime kills and tokens).
+- Tabs at the top right: Character, Equipment Sets, Titles,
+  Reputation (expandable faction list with standing and
+  progress) and Currency (honor, arena points, lifetime kills
+  and tokens).
 - Equipment Sets tab with an "Equipment Sets" title bar and set
   icons on top, like Forever. **+ New Set** saves your currently
   equipped gear under a name you type (icon from your chest/head/
-  weapon), **Equip** equips the selected set from your bags and
-  reports anything missing, **Save** overwrites the selected set
-  with what you are wearing now, plus **Rename** and **Delete**.
-  Sets are saved per character in CharForever's own
-  SavedVariables, independent of the Blizzard equipment manager.
-  Slots a set leaves empty are unequipped; in combat only the
-  weapons swap.
+  weapon), **Equip** equips the selected set, **Save** overwrites
+  the selected set with what you are wearing now, plus **Rename**
+  and **Delete**.
+- **Use Equipment Manager** checkbox in the Sets tab (saved in
+  SavedVariables): checked, the panel shows and manages your
+  Blizzard Equipment Manager sets (`UseEquipmentSet` to equip,
+  `SaveEquipmentSet` to save/create on 3.3.5, and
+  `CreateEquipmentSet` first when a client provides it);
+  unchecked, it uses CharForever's own per-character
+  SavedVariables sets, equipping from your bags and reporting
+  anything missing. Own sets unequip slots the set leaves empty
+  and swap only weapons in combat; Blizzard sets cannot be
+  equipped in combat. All Blizzard APIs are guarded, so clients
+  without the manager keep using CharForever sets.
+- Titles tab listing every title you know (alphabetical, with
+  your character name filled in), **None** at the top to clear
+  your title, and the current title highlighted. Click a title
+  to wear it.
 - The C key, Reputation and Currency toggles open CharForever
   instead of the default windows. The original character window
   stays available with `/charforever default`.
@@ -67,6 +79,7 @@ Version: 1.2.0
 - `/charforever reputation` — open the Reputation tab
 - `/charforever currency` — open the Currency tab
 - `/charforever sets` — open the Equipment Sets tab
+- `/charforever titles` — open the Titles tab
 - `/charforever default` — open the original character window
 - `/charforever scale 0.5-1.5` — set window scale
 - `/charforever reset` — reset position and scale

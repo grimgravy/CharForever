@@ -1,9 +1,9 @@
--- CharForever 1.2.0
+-- CharForever 1.3.0
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.2.0"
+local VERSION = "1.3.0"
 local ADDON = "CharForever"
 
 local frame
@@ -26,9 +26,15 @@ local dollFrame, swapMenu, swapCatcher, swapTitle, swapEmpty
 local swapRows, swapScroll, swapChild
 local swapSlot
 local RefreshSets
+local RefreshModel
 local selectedSetIndex
+local selectedBlizzardSetIndex
 local setIconButtons = {}
 local setsChild, setsEmptyText, selectedSetText
+local equipmentManagerCheck
+local RefreshTitles
+local titlesChild, titlesEmptyText, currentTitleText
+local titleRows = {}
 
 local function Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd140CharForever:|r " .. msg)
@@ -42,6 +48,9 @@ local function GetDB()
     if db.scale == nil then db.scale = 1 end
     if db.tab == nil then db.tab = "character" end
     if db.collapsed == nil then db.collapsed = {} end
+    if db.useEquipmentManager == nil then
+        db.useEquipmentManager = false
+    end
     return db
 end
 
@@ -1011,9 +1020,9 @@ local function RefreshCurrency()
 end
 
 -- Equipment Sets -------------------------------------------
--- Own SavedVariables sets (per character), independent of the
--- Blizzard equipment manager: each set stores the item link
--- equipped in every slot plus an icon.
+-- Two sources, switched by the Use Equipment Manager toggle:
+-- Blizzard Equipment Manager sets, or CharForever's own
+-- SavedVariables sets (per character, item link per slot).
 
 local function GetSets()
     local db = GetDB()
@@ -1022,6 +1031,315 @@ local function GetSets()
         (UnitName("player") or "?")
     if not db.sets[key] then db.sets[key] = {} end
     return db.sets[key]
+end
+
+
+-- Blizzard Equipment Manager integration. Every Blizzard API
+-- is type-checked (and pcall-guarded where a bad name/icon
+-- could error) so clients without the manager simply fall
+-- back to CharForever's own sets. In 3.3.5 there is no
+-- CreateEquipmentSet: SaveEquipmentSet creates or overwrites.
+-- If a client does provide CreateEquipmentSet it is used
+-- first, then SaveEquipmentSet captures the worn gear.
+local function UseEquipmentManager()
+    return GetDB().useEquipmentManager and true or false
+end
+
+local function BlizzardEquipmentManagerAvailable()
+    return type(GetNumEquipmentSets) == "function" and
+        type(GetEquipmentSetInfo) == "function"
+end
+
+local function NormalizeSetIcon(icon)
+    if type(icon) == "number" then return icon end
+    if type(icon) ~= "string" or icon == "" then
+        return "Interface\\Icons\\INV_Chest_Chain_04"
+    end
+    if string.find(icon, "\\", 1, true) or
+        string.find(icon, "/", 1, true) then
+        return icon
+    end
+    return "Interface\\Icons\\" .. icon
+end
+
+local function TextureBaseName(texture)
+    if type(texture) ~= "string" then return nil end
+    local base = string.match(texture, "([^\\/:]+)$") or texture
+    base = string.gsub(base, "%.[^%.]+$", "")
+    return string.lower(base)
+end
+
+local function FindEquipmentSetIconIndex(texture)
+    local wanted = TextureBaseName(texture)
+    if not wanted then return 1 end
+    local count
+    if type(GetNumMacroIcons) == "function" then
+        local ok, value = pcall(GetNumMacroIcons)
+        if ok then count = tonumber(value) end
+    end
+    if count and type(GetMacroIconInfo) == "function" then
+        for index = 1, count do
+            local ok, icon = pcall(GetMacroIconInfo, index)
+            if ok and TextureBaseName(icon) == wanted then
+                return index
+            end
+        end
+    end
+    if count and type(GetEquipmentSetIconInfo) == "function" then
+        for index = 1, count do
+            local ok, icon = pcall(GetEquipmentSetIconInfo, index)
+            if ok and TextureBaseName(icon) == wanted then
+                return index
+            end
+        end
+    end
+    return 1
+end
+
+local function PreferredSetIconTexture()
+    for _, slot in ipairs({ 5, 1, 16, 3, 7 }) do
+        local texture = GetInventoryItemTexture("player", slot)
+        if texture then return texture end
+    end
+    return "Interface\\Icons\\INV_Chest_Chain_04"
+end
+
+local function BlizzardSetItemIDs(name)
+    if type(GetEquipmentSetItemIDs) ~= "function" then
+        return nil
+    end
+    local ok, ids = pcall(GetEquipmentSetItemIDs, name)
+    if ok and type(ids) == "table" then return ids end
+    return nil
+end
+
+local function BlizzardSetItemCount(name)
+    local ids = BlizzardSetItemIDs(name)
+    if not ids then return nil end
+    local count = 0
+    for slot = 1, 19 do
+        if ids[slot] and ids[slot] > 0 then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+local function BlizzardSetIsEquipped(name, isEquipped)
+    if isEquipped ~= nil then return isEquipped and true or false end
+    local ids = BlizzardSetItemIDs(name)
+    if not ids or type(GetInventoryItemID) ~= "function" then
+        return false
+    end
+    local count = 0
+    for slot = 1, 19 do
+        local itemID = ids[slot]
+        if itemID and itemID > 0 then
+            count = count + 1
+            if GetInventoryItemID("player", slot) ~= itemID then
+                return false
+            end
+        end
+    end
+    return count > 0
+end
+
+local function GetBlizzardSets()
+    local sets = {}
+    if not BlizzardEquipmentManagerAvailable() then
+        return sets
+    end
+    local ok, count = pcall(GetNumEquipmentSets)
+    count = ok and tonumber(count) or 0
+    if not count or count < 0 then count = 0 end
+    if count > 100 then count = 100 end
+    for index = 1, count do
+        local infoOk, name, icon, _, isEquipped, numItems =
+            pcall(GetEquipmentSetInfo, index)
+        if infoOk and type(name) == "string" and name ~= "" then
+            table.insert(sets, {
+                name = name,
+                icon = NormalizeSetIcon(icon),
+                index = index,
+                source = "blizzard",
+                equipped = BlizzardSetIsEquipped(name, isEquipped),
+                numItems = tonumber(numItems),
+            })
+        end
+    end
+    return sets
+end
+
+-- The Sets panel shows one source at a time: Blizzard
+-- Equipment Manager sets when the toggle is on, otherwise
+-- CharForever's own SavedVariables sets.
+local function GetDisplayedSets()
+    if UseEquipmentManager() then
+        return GetBlizzardSets()
+    end
+    local displayed = {}
+    for index, set in ipairs(GetSets()) do
+        table.insert(displayed, {
+            name = set.name,
+            icon = set.icon,
+            items = set.items,
+            index = index,
+            source = "own",
+            set = set,
+        })
+    end
+    return displayed
+end
+
+local function GetSelectedSetIndex()
+    if UseEquipmentManager() then
+        return selectedBlizzardSetIndex
+    end
+    return selectedSetIndex
+end
+
+local function SetSelectedSetIndex(index)
+    if UseEquipmentManager() then
+        selectedBlizzardSetIndex = index
+    else
+        selectedSetIndex = index
+    end
+end
+
+local function GetSelectedDisplayedSet()
+    local sets = GetDisplayedSets()
+    local index = GetSelectedSetIndex()
+    return index and sets[index] or nil, sets
+end
+
+local function SelectDisplayedSetByName(name)
+    for index, set in ipairs(GetDisplayedSets()) do
+        if set.name == name then
+            SetSelectedSetIndex(index)
+            return true
+        end
+    end
+    return false
+end
+
+local function CreateBlizzardSet(name)
+    if not BlizzardEquipmentManagerAvailable() then
+        Print("Blizzard Equipment Manager is not available " ..
+            "on this client.")
+        return false
+    end
+    for _, set in ipairs(GetBlizzardSets()) do
+        if set.name == name then
+            SelectDisplayedSetByName(name)
+            Print("Equipment set already exists: " .. name ..
+                " (use Save to overwrite it)")
+            if RefreshSets then RefreshSets() end
+            return false
+        end
+    end
+    local iconIndex = FindEquipmentSetIconIndex(
+        PreferredSetIconTexture())
+    local created = false
+    if type(CreateEquipmentSet) == "function" then
+        local ok = pcall(CreateEquipmentSet, name, iconIndex)
+        created = ok
+    end
+    if type(SaveEquipmentSet) == "function" then
+        local ok = pcall(SaveEquipmentSet, name, iconIndex)
+        created = created or ok
+    end
+    if not created then
+        Print("Could not create the Blizzard equipment set.")
+        return false
+    end
+    if not SelectDisplayedSetByName(name) then
+        Print("Could not create the Blizzard equipment set " ..
+            "(set limit reached?)")
+        if RefreshSets then RefreshSets() end
+        return false
+    end
+    Print("Equipment set saved: " .. name ..
+        " (Blizzard Equipment Manager)")
+    if RefreshSets then RefreshSets() end
+    return true
+end
+
+local function SaveBlizzardSet(entry)
+    local iconIndex = FindEquipmentSetIconIndex(entry.icon)
+    local saved = false
+    if type(SaveEquipmentSet) == "function" then
+        local ok = pcall(SaveEquipmentSet, entry.name, iconIndex)
+        saved = ok
+    elseif type(CreateEquipmentSet) == "function" then
+        local ok = pcall(CreateEquipmentSet, entry.name, iconIndex)
+        saved = ok
+    end
+    if not saved then
+        Print("Could not save the Blizzard equipment set.")
+        return false
+    end
+    Print("Equipment set updated: " .. entry.name ..
+        " (Blizzard Equipment Manager)")
+    if RefreshSets then RefreshSets() end
+    return true
+end
+
+local function EquipBlizzardSet(entry)
+    if type(UseEquipmentSet) ~= "function" then
+        Print("Blizzard Equipment Manager is not available " ..
+            "on this client.")
+        return false
+    end
+    if InCombatLockdown() then
+        Print("Blizzard equipment sets cannot be equipped " ..
+            "in combat.")
+        return false
+    end
+    local ok, success = pcall(UseEquipmentSet, entry.name)
+    if ok and success then
+        Print("Equipment set equipped: " .. entry.name)
+    else
+        Print("Could not equip set: " .. entry.name ..
+            " (missing, locked or no bag space)")
+    end
+    RefreshEquipment()
+    if RefreshModel then RefreshModel() end
+    if RefreshSets then RefreshSets() end
+    return ok and success and true or false
+end
+
+local function RenameBlizzardSet(entry, newName)
+    if type(RenameEquipmentSet) ~= "function" then
+        Print("Renaming Blizzard sets is not available " ..
+            "on this client.")
+        return false
+    end
+    local ok = pcall(RenameEquipmentSet, entry.name, newName)
+    if not ok then
+        Print("Could not rename the Blizzard equipment set.")
+        return false
+    end
+    SelectDisplayedSetByName(newName)
+    if RefreshSets then RefreshSets() end
+    return true
+end
+
+local function DeleteBlizzardSet(entry)
+    if type(DeleteEquipmentSet) ~= "function" then
+        Print("Deleting Blizzard sets is not available " ..
+            "on this client.")
+        return false
+    end
+    local ok = pcall(DeleteEquipmentSet, entry.name)
+    if not ok then
+        Print("Could not delete the Blizzard equipment set.")
+        return false
+    end
+    Print("Equipment set deleted: " .. entry.name ..
+        " (Blizzard Equipment Manager)")
+    selectedBlizzardSetIndex = nil
+    if RefreshSets then RefreshSets() end
+    return true
 end
 
 local function ItemIDFromLink(link)
@@ -1054,11 +1372,16 @@ local function CaptureCurrentGear(set)
 end
 
 local function CreateNewSet(name)
-    local sets = GetSets()
     if not name or string.trim(name) == "" then
-        name = "Set " .. (#sets + 1)
+        name = "Set " .. (#GetDisplayedSets() + 1)
     end
-    local set = { name = string.trim(name) }
+    name = string.trim(name)
+    if UseEquipmentManager() then
+        CreateBlizzardSet(name)
+        return
+    end
+    local sets = GetSets()
+    local set = { name = name }
     CaptureCurrentGear(set)
     table.insert(sets, set)
     selectedSetIndex = #sets
@@ -1067,6 +1390,15 @@ local function CreateNewSet(name)
 end
 
 local function SaveSelectedSet()
+    if UseEquipmentManager() then
+        local entry = GetSelectedDisplayedSet()
+        if not entry then
+            StaticPopup_Show("CHARFOREVER_NEW_SET")
+            return
+        end
+        SaveBlizzardSet(entry)
+        return
+    end
     local sets = GetSets()
     local set = selectedSetIndex and sets[selectedSetIndex]
     if not set then
@@ -1117,6 +1449,15 @@ local function UnequipSlot(slot)
 end
 
 local function EquipSelectedSet()
+    if UseEquipmentManager() then
+        local entry = GetSelectedDisplayedSet()
+        if not entry then
+            Print("Select an equipment set first.")
+            return
+        end
+        EquipBlizzardSet(entry)
+        return
+    end
     local sets = GetSets()
     local set = selectedSetIndex and sets[selectedSetIndex]
     if not set then
@@ -1202,7 +1543,7 @@ local function EquipSelectedSet()
             table.concat(missing, ", "))
     end
     RefreshEquipment()
-    RefreshModel()
+    if RefreshModel then RefreshModel() end
     if RefreshSets then RefreshSets() end
 end
 
@@ -1213,7 +1554,7 @@ StaticPopupDialogs["CHARFOREVER_NEW_SET"] = {
     hasEditBox = 1,
     maxLetters = 24,
     OnShow = function(self)
-        self.editBox:SetText("Set " .. (#GetSets() + 1))
+        self.editBox:SetText("Set " .. (#GetDisplayedSets() + 1))
         self.editBox:HighlightText()
         self.editBox:SetFocus()
     end,
@@ -1232,6 +1573,28 @@ StaticPopupDialogs["CHARFOREVER_NEW_SET"] = {
     hideOnEscape = 1,
 }
 
+local function RenameSelectedSet(newName)
+    newName = string.trim(newName or "")
+    if newName == "" then return end
+    local entry = GetSelectedDisplayedSet()
+    if not entry then return end
+    if entry.source == "blizzard" then
+        if newName ~= entry.name then
+            for _, set in ipairs(GetDisplayedSets()) do
+                if set.name == newName then
+                    Print("Equipment set already exists: " ..
+                        newName)
+                    return
+                end
+            end
+        end
+        RenameBlizzardSet(entry, newName)
+    elseif entry.set then
+        entry.set.name = newName
+        if RefreshSets then RefreshSets() end
+    end
+end
+
 StaticPopupDialogs["CHARFOREVER_RENAME_SET"] = {
     text = "New name for this equipment set:",
     button1 = ACCEPT,
@@ -1239,26 +1602,16 @@ StaticPopupDialogs["CHARFOREVER_RENAME_SET"] = {
     hasEditBox = 1,
     maxLetters = 24,
     OnShow = function(self)
-        local set = GetSets()[selectedSetIndex or 0]
-        self.editBox:SetText(set and set.name or "")
+        local entry = GetSelectedDisplayedSet()
+        self.editBox:SetText(entry and entry.name or "")
         self.editBox:HighlightText()
         self.editBox:SetFocus()
     end,
     OnAccept = function(self)
-        local set = GetSets()[selectedSetIndex or 0]
-        local name = string.trim(self.editBox:GetText() or "")
-        if set and name ~= "" then
-            set.name = name
-            if RefreshSets then RefreshSets() end
-        end
+        RenameSelectedSet(self.editBox:GetText())
     end,
     EditBoxOnEnterPressed = function(self)
-        local set = GetSets()[selectedSetIndex or 0]
-        local name = string.trim(self:GetText() or "")
-        if set and name ~= "" then
-            set.name = name
-            if RefreshSets then RefreshSets() end
-        end
+        RenameSelectedSet(self:GetText())
         self:GetParent():Hide()
     end,
     EditBoxOnEscapePressed = function(self)
@@ -1274,6 +1627,12 @@ StaticPopupDialogs["CHARFOREVER_DELETE_SET"] = {
     button1 = YES,
     button2 = NO,
     OnAccept = function()
+        local entry = GetSelectedDisplayedSet()
+        if not entry then return end
+        if entry.source == "blizzard" then
+            DeleteBlizzardSet(entry)
+            return
+        end
         local sets = GetSets()
         if selectedSetIndex and sets[selectedSetIndex] then
             Print("Equipment set deleted: " ..
@@ -1305,7 +1664,7 @@ local function RefreshHeader()
     end
 end
 
-local function RefreshModel()
+RefreshModel = function()
     if model then
         model:ClearModel()
         model:SetUnit("player")
@@ -1322,6 +1681,9 @@ local function RefreshAll()
     if currentTab == "reputation" then RefreshReputation() end
     if currentTab == "currency" then RefreshCurrency() end
     if currentTab == "sets" and RefreshSets then RefreshSets() end
+    if currentTab == "titles" and RefreshTitles then
+        RefreshTitles()
+    end
 end
 
 local function SelectTab(tab)
@@ -1370,8 +1732,9 @@ local function CreateScrollPanel(parent, x, y, width, height)
     return panel, scroll, child
 end
 
--- Equipment Sets panel: title bar, set icons on top, then
--- New Set / Equip / Save / Rename / Delete, like Forever.
+-- Equipment Sets panel: title bar, Use Equipment Manager
+-- toggle, set icons, then New Set / Equip / Save / Rename /
+-- Delete, like Forever.
 local function CreateSetButton(parent, text, x, y, width, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetWidth(width)
@@ -1430,22 +1793,60 @@ local function GetSetIconButton(index)
     button.label:SetJustifyH("CENTER")
     button.label:SetTextColor(0.92, 0.85, 0.65)
     button:SetScript("OnClick", function(self)
-        selectedSetIndex = self.setIndex
+        SetSelectedSetIndex(self.setIndex)
         RefreshSets()
     end)
     button:SetScript("OnEnter", function(self)
-        local set = GetSets()[self.setIndex]
+        local set = GetDisplayedSets()[self.setIndex]
         if not set then return end
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        if set.source == "blizzard" and
+            GameTooltip.SetEquipmentSet then
+            local ok = pcall(GameTooltip.SetEquipmentSet,
+                GameTooltip, set.name)
+            if ok then
+                GameTooltip:AddLine(
+                    "Blizzard Equipment Manager set.",
+                    0.5, 0.5, 0.5)
+                GameTooltip:AddLine(
+                    "Click to select, then Equip.",
+                    0.5, 0.5, 0.5)
+                GameTooltip:Show()
+                return
+            end
+        end
         GameTooltip:SetText(set.name, 1, 0.82, 0.25)
-        for slot = 1, 19 do
-            local link = set.items and set.items[slot]
-            if link then
-                local name = GetItemInfo(link) or
-                    string.match(link, "%[(.-)%]") or link
-                GameTooltip:AddDoubleLine(
-                    SLOT_NAMES[slot] or slot, name,
-                    0.78, 0.72, 0.58, 1, 1, 1)
+        if set.source == "blizzard" then
+            local ids = BlizzardSetItemIDs(set.name)
+            if ids then
+                for slot = 1, 19 do
+                    local itemID = ids[slot]
+                    if itemID and itemID > 0 then
+                        local name = GetItemInfo(itemID) or
+                            ("Item #" .. itemID)
+                        GameTooltip:AddDoubleLine(
+                            SLOT_NAMES[slot] or slot, name,
+                            0.78, 0.72, 0.58, 1, 1, 1)
+                    end
+                end
+            end
+            if set.equipped then
+                GameTooltip:AddLine("Currently equipped.",
+                    0.2, 1, 0.2)
+            end
+            GameTooltip:AddLine(
+                "Blizzard Equipment Manager set.",
+                0.5, 0.5, 0.5)
+        else
+            for slot = 1, 19 do
+                local link = set.items and set.items[slot]
+                if link then
+                    local name = GetItemInfo(link) or
+                        string.match(link, "%[(.-)%]") or link
+                    GameTooltip:AddDoubleLine(
+                        SLOT_NAMES[slot] or slot, name,
+                        0.78, 0.72, 0.58, 1, 1, 1)
+                end
             end
         end
         GameTooltip:AddLine("Click to select, then Equip.",
@@ -1459,12 +1860,27 @@ end
 
 RefreshSets = function()
     if not setsChild then return end
-    local sets = GetSets()
-    if selectedSetIndex and not sets[selectedSetIndex] then
-        selectedSetIndex = nil
+    if equipmentManagerCheck then
+        local available = BlizzardEquipmentManagerAvailable()
+        equipmentManagerCheck.check:SetText(
+            UseEquipmentManager() and "x" or "")
+        if available or UseEquipmentManager() then
+            equipmentManagerCheck.label:SetTextColor(0.92, 0.85, 0.65)
+            equipmentManagerCheck:SetAlpha(1)
+        else
+            equipmentManagerCheck.label:SetTextColor(0.45, 0.42, 0.36)
+            equipmentManagerCheck:SetAlpha(0.65)
+        end
     end
-    if not selectedSetIndex and #sets > 0 then
-        selectedSetIndex = 1
+    local sets = GetDisplayedSets()
+    local selectedIndex = GetSelectedSetIndex()
+    if selectedIndex and not sets[selectedIndex] then
+        selectedIndex = nil
+        SetSelectedSetIndex(nil)
+    end
+    if not selectedIndex and #sets > 0 then
+        selectedIndex = 1
+        SetSelectedSetIndex(1)
     end
     for index, set in ipairs(sets) do
         local button = GetSetIconButton(index)
@@ -1477,10 +1893,14 @@ RefreshSets = function()
         button.icon:SetTexture(set.icon or
             "Interface\\Icons\\INV_Chest_Chain_04")
         button.label:SetText(set.name)
-        if index == selectedSetIndex then
+        if index == selectedIndex then
             button.iconFrame:SetBackdropBorderColor(1, 0.82, 0.25, 1)
             button.iconFrame:SetBackdropColor(0.25, 0.19, 0.07, 1)
             button.label:SetTextColor(1, 0.82, 0.25)
+        elseif set.equipped then
+            button.iconFrame:SetBackdropBorderColor(0.2, 0.8, 0.2, 1)
+            button.iconFrame:SetBackdropColor(0.06, 0.14, 0.06, 1)
+            button.label:SetTextColor(0.65, 1, 0.65)
         else
             button.iconFrame:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
             button.iconFrame:SetBackdropColor(0.08, 0.06, 0.04, 1)
@@ -1492,22 +1912,58 @@ RefreshSets = function()
         setIconButtons[index]:Hide()
     end
     local rows = math.ceil(#sets / 5)
-    setsChild:SetHeight(math.max(240, rows * 66 + 16))
+    setsChild:SetHeight(math.max(212, rows * 66 + 16))
     if setsEmptyText then
-        if #sets == 0 then setsEmptyText:Show()
-        else setsEmptyText:Hide() end
+        if #sets == 0 then
+            if UseEquipmentManager() then
+                if BlizzardEquipmentManagerAvailable() then
+                    setsEmptyText:SetText(
+                        "No Blizzard equipment sets yet. " ..
+                        "Equip your gear, then click New Set " ..
+                        "to save it in the Equipment Manager.")
+                else
+                    setsEmptyText:SetText(
+                        "Blizzard Equipment Manager is not " ..
+                        "available on this client. Uncheck " ..
+                        "Use Equipment Manager to use " ..
+                        "CharForever sets.")
+                end
+            else
+                setsEmptyText:SetText(
+                    "No equipment sets yet. Equip your " ..
+                    "gear, then click New Set to save it.")
+            end
+            setsEmptyText:Show()
+        else
+            setsEmptyText:Hide()
+        end
     end
     if selectedSetText then
-        local set = selectedSetIndex and sets[selectedSetIndex]
+        local set = selectedIndex and sets[selectedIndex]
         if set then
-            local count = 0
-            for slot = 1, 19 do
-                if set.items and set.items[slot] then
-                    count = count + 1
+            local count
+            if set.source == "blizzard" then
+                count = set.numItems or
+                    BlizzardSetItemCount(set.name)
+            else
+                count = 0
+                for slot = 1, 19 do
+                    if set.items and set.items[slot] then
+                        count = count + 1
+                    end
                 end
             end
-            selectedSetText:SetText(set.name .. "  (" ..
-                count .. " items)")
+            local suffix = ""
+            if count then
+                suffix = "  (" .. count .. " items)"
+            end
+            if set.source == "blizzard" then
+                suffix = suffix .. " - Blizzard"
+                if set.equipped then
+                    suffix = suffix .. ", equipped"
+                end
+            end
+            selectedSetText:SetText(set.name .. suffix)
         else
             selectedSetText:SetText("No set selected")
         end
@@ -1547,14 +2003,75 @@ local function CreateSetsPanel(parent)
     title:SetTextColor(1, 0.82, 0.25)
     title:SetText("Equipment Sets")
 
+    -- Use Equipment Manager toggle: on = Blizzard sets,
+    -- off = CharForever's own SavedVariables sets.
+    equipmentManagerCheck = CreateFrame("Button", nil, panel)
+    equipmentManagerCheck:SetWidth(232)
+    equipmentManagerCheck:SetHeight(24)
+    equipmentManagerCheck:SetPoint("TOPLEFT", panel, "TOPLEFT",
+        16, -44)
+    local checkBox = CreateFrame("Frame", nil,
+        equipmentManagerCheck)
+    checkBox:SetWidth(18)
+    checkBox:SetHeight(18)
+    checkBox:SetPoint("LEFT", equipmentManagerCheck, "LEFT", 0, 0)
+    checkBox:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    checkBox:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    checkBox:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    equipmentManagerCheck.check = checkBox:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    equipmentManagerCheck.check:SetPoint("CENTER", checkBox,
+        "CENTER", 0, 1)
+    equipmentManagerCheck.check:SetTextColor(0.2, 1, 0.2)
+    equipmentManagerCheck.label =
+        equipmentManagerCheck:CreateFontString(nil, "OVERLAY",
+            "GameFontNormal")
+    equipmentManagerCheck.label:SetPoint("LEFT", checkBox, "RIGHT",
+        8, 0)
+    equipmentManagerCheck.label:SetText("Use Equipment Manager")
+    equipmentManagerCheck.label:SetTextColor(0.92, 0.85, 0.65)
+    equipmentManagerCheck:SetScript("OnClick", function()
+        local db = GetDB()
+        if not db.useEquipmentManager and
+            not BlizzardEquipmentManagerAvailable() then
+            Print("Blizzard Equipment Manager is not " ..
+                "available on this client.")
+            return
+        end
+        db.useEquipmentManager = not db.useEquipmentManager
+        if db.useEquipmentManager and
+            type(SetCVar) == "function" then
+            pcall(SetCVar, "equipmentManager", "1")
+        end
+        RefreshSets()
+    end)
+    equipmentManagerCheck:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("Use Equipment Manager", 1, 0.82, 0.25)
+        GameTooltip:AddLine(
+            "This allows you to save sets of equipment. " ..
+            "Checked: this panel uses Blizzard's Equipment " ..
+            "Manager sets. Unchecked: it uses CharForever's " ..
+            "own sets.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    equipmentManagerCheck:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+
     local scroll = CreateFrame("ScrollFrame", "CharForeverSetsScroll",
         panel, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -46)
+    scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -74)
     scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 148)
     setsChild = CreateFrame("Frame", nil, scroll)
     setsChild:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
     setsChild:SetWidth(224)
-    setsChild:SetHeight(240)
+    setsChild:SetHeight(212)
     scroll:SetScrollChild(setsChild)
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(self, delta)
@@ -1564,7 +2081,7 @@ local function CreateSetsPanel(parent)
 
     setsEmptyText = panel:CreateFontString(nil, "OVERLAY",
         "GameFontHighlightSmall")
-    setsEmptyText:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -58)
+    setsEmptyText:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -86)
     setsEmptyText:SetWidth(220)
     setsEmptyText:SetJustifyH("LEFT")
     setsEmptyText:SetTextColor(0.78, 0.72, 0.58)
@@ -1591,20 +2108,240 @@ local function CreateSetsPanel(parent)
         SaveSelectedSet()
     end)
     CreateSetButton(panel, "Rename", 16, -388, 112, function()
-        if selectedSetIndex then
+        if GetSelectedDisplayedSet() then
             StaticPopup_Show("CHARFOREVER_RENAME_SET")
         else
             Print("Select an equipment set first.")
         end
     end)
     CreateSetButton(panel, "Delete", 136, -388, 112, function()
-        local set = GetSets()[selectedSetIndex or 0]
+        local set = GetSelectedDisplayedSet()
         if set then
             StaticPopup_Show("CHARFOREVER_DELETE_SET", set.name)
         else
             Print("Select an equipment set first.")
         end
     end)
+    return panel
+end
+
+
+-- Titles ---------------------------------------------------
+-- Known character titles, like the default Titles tab:
+-- click a title to wear it, None clears it. All title APIs
+-- are guarded; IsTitleKnown returns 1/0 on 3.3.5 (0 is
+-- truthy in Lua, so it is checked explicitly).
+
+local function CurrentTitleID()
+    if type(GetCurrentTitle) ~= "function" then return -1 end
+    local ok, id = pcall(GetCurrentTitle)
+    id = ok and tonumber(id) or -1
+    if not id or id == 0 then return -1 end
+    return id
+end
+
+local function FormatTitleName(titleID)
+    if not titleID or titleID <= 0 then return "None" end
+    if type(GetTitleName) ~= "function" then return nil end
+    local ok, name = pcall(GetTitleName, titleID)
+    if not ok or type(name) ~= "string" or name == "" then
+        return nil
+    end
+    local playerName = UnitName("player") or ""
+    name = string.gsub(name, "%%s", function()
+        return playerName
+    end)
+    return string.trim(name)
+end
+
+local function GetKnownTitles()
+    local titles = {}
+    if type(GetNumTitles) ~= "function" or
+        type(IsTitleKnown) ~= "function" or
+        type(GetTitleName) ~= "function" then
+        return titles
+    end
+    local ok, maxID = pcall(GetNumTitles)
+    maxID = ok and tonumber(maxID) or 0
+    if not maxID or maxID < 0 then maxID = 0 end
+    if maxID > 500 then maxID = 500 end
+    for titleID = 1, maxID do
+        local knownOk, known = pcall(IsTitleKnown, titleID)
+        if knownOk and (known == true or known == 1) then
+            local name = FormatTitleName(titleID)
+            if name and name ~= "None" then
+                table.insert(titles,
+                    { id = titleID, name = name })
+            end
+        end
+    end
+    table.sort(titles, function(a, b)
+        local aName = string.lower(a.name)
+        local bName = string.lower(b.name)
+        if aName == bName then return a.id < b.id end
+        return aName < bName
+    end)
+    return titles
+end
+
+local function GetTitleRow(index)
+    if titleRows[index] then return titleRows[index] end
+    local button = CreateFrame("Button", nil, titlesChild)
+    button:SetWidth(212)
+    button:SetHeight(28)
+    button:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+    button.label = button:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    button.label:SetPoint("LEFT", button, "LEFT", 10, 0)
+    button.label:SetWidth(150)
+    button.label:SetJustifyH("LEFT")
+    button.label:SetTextColor(0.92, 0.85, 0.65)
+    button.tag = button:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalSmall")
+    button.tag:SetPoint("RIGHT", button, "RIGHT", -10, 0)
+    button.tag:SetJustifyH("RIGHT")
+    button.tag:SetTextColor(0.2, 1, 0.2)
+    button:SetScript("OnClick", function(self)
+        if type(SetCurrentTitle) ~= "function" then
+            Print("Titles are not available on this client.")
+            return
+        end
+        local ok = pcall(SetCurrentTitle, self.titleID)
+        if not ok then
+            Print("Could not set that title.")
+            return
+        end
+        if self.titleID and self.titleID > 0 then
+            Print("Title set: " .. self.titleName)
+        else
+            Print("Title cleared.")
+        end
+        RefreshTitles()
+        RefreshHeader()
+    end)
+    button:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+    end)
+    button:SetScript("OnLeave", function()
+        RefreshTitles()
+    end)
+    titleRows[index] = button
+    return button
+end
+
+RefreshTitles = function()
+    if not titlesChild then return end
+    local known = GetKnownTitles()
+    local currentID = CurrentTitleID()
+    local entries = { { id = -1, name = "None" } }
+    for _, title in ipairs(known) do
+        table.insert(entries, title)
+    end
+    for index, entry in ipairs(entries) do
+        local button = GetTitleRow(index)
+        button.titleID = entry.id
+        button.titleName = entry.name
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", titlesChild, "TOPLEFT",
+            6, -8 - (index - 1) * 32)
+        button.label:SetText(entry.name)
+        if entry.id == currentID then
+            button:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+            button:SetBackdropColor(0.25, 0.19, 0.07, 1)
+            button.label:SetTextColor(1, 0.82, 0.25)
+            button.tag:SetText("Current")
+        else
+            button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+            button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+            button.label:SetTextColor(0.92, 0.85, 0.65)
+            button.tag:SetText("")
+        end
+        button:Show()
+    end
+    for index = #entries + 1, #titleRows do
+        titleRows[index]:Hide()
+    end
+    titlesChild:SetHeight(math.max(300, #entries * 32 + 16))
+    if titlesEmptyText then
+        if #known == 0 then titlesEmptyText:Show()
+        else titlesEmptyText:Hide() end
+    end
+    if currentTitleText then
+        local currentName = FormatTitleName(currentID) or "None"
+        currentTitleText:SetText("Current: " .. currentName ..
+            "  (" .. #known .. " known)")
+    end
+end
+
+local function CreateTitlesPanel(parent)
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 424, -80)
+    panel:SetWidth(264)
+    panel:SetHeight(428)
+    ApplyPanelSkin(panel)
+
+    local titleBar = CreateFrame("Frame", nil, panel)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+    titleBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
+    titleBar:SetHeight(34)
+    titleBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    titleBar:SetBackdropColor(0.16, 0.11, 0.06, 1)
+    titleBar:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetWidth(24)
+    titleIcon:SetHeight(24)
+    titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    titleIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = titleBar:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    title:SetPoint("CENTER", titleBar, "CENTER", 10, 0)
+    title:SetJustifyH("CENTER")
+    title:SetTextColor(1, 0.82, 0.25)
+    title:SetText("Titles")
+
+    currentTitleText = panel:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    currentTitleText:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -48)
+    currentTitleText:SetWidth(232)
+    currentTitleText:SetJustifyH("CENTER")
+    currentTitleText:SetTextColor(1, 0.82, 0.25)
+
+    local scroll = CreateFrame("ScrollFrame",
+        "CharForeverTitlesScroll", panel,
+        "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -74)
+    scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 12)
+    titlesChild = CreateFrame("Frame", nil, scroll)
+    titlesChild:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+    titlesChild:SetWidth(224)
+    titlesChild:SetHeight(300)
+    scroll:SetScrollChild(titlesChild)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then bar:SetValue(bar:GetValue() - delta * 64) end
+    end)
+
+    titlesEmptyText = panel:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    titlesEmptyText:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -118)
+    titlesEmptyText:SetWidth(220)
+    titlesEmptyText:SetJustifyH("LEFT")
+    titlesEmptyText:SetTextColor(0.78, 0.72, 0.58)
+    titlesEmptyText:SetText("No titles earned yet.")
     return panel
 end
 
@@ -1798,9 +2535,11 @@ local function CreateMainFrame()
 
     -- Right: tabs + panels.
     CreateTabButton(frame, "character",
-        "Interface\\Icons\\INV_Misc_Head_Human_01", -168, "Character")
+        "Interface\\Icons\\INV_Misc_Head_Human_01", -208, "Character")
     CreateTabButton(frame, "sets",
-        "Interface\\Icons\\INV_Chest_Chain_04", -128, "Equipment Sets")
+        "Interface\\Icons\\INV_Chest_Chain_04", -168, "Equipment Sets")
+    CreateTabButton(frame, "titles",
+        "Interface\\Icons\\INV_Misc_Book_09", -128, "Titles")
     CreateTabButton(frame, "reputation",
         "Interface\\Icons\\INV_Misc_Note_01", -88, "Reputation")
     CreateTabButton(frame, "currency",
@@ -1821,6 +2560,7 @@ local function CreateMainFrame()
     currencyChild = currencyChildFrame
     panels.currency = currencyPanel
     panels.sets = CreateSetsPanel(frame)
+    panels.titles = CreateTitlesPanel(frame)
 
     frame:SetScript("OnHide", function() CloseSwapMenu() end)
     frame:SetScript("OnShow", function()
@@ -1862,10 +2602,21 @@ eventFrame:RegisterEvent("UPDATE_FACTION")
 eventFrame:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
 eventFrame:RegisterEvent("PLAYER_PORTRAIT_UPDATE")
 eventFrame:RegisterEvent("BAG_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "EQUIPMENT_SETS_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "WEAR_EQUIPMENT_SET")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "KNOWN_TITLES_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_NAME_UPDATE")
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON then
-        GetDB()
+        if GetDB().useEquipmentManager and
+            type(SetCVar) == "function" then
+            pcall(SetCVar, "equipmentManager", "1")
+        end
         if not originalToggleCharacter then
             originalToggleCharacter = ToggleCharacter
             ToggleCharacter = function(tab)
@@ -1911,6 +2662,8 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         ToggleCharForever("currency")
     elseif msg == "sets" or msg == "set" then
         ToggleCharForever("sets")
+    elseif msg == "titles" or msg == "title" then
+        ToggleCharForever("titles")
     elseif msg == "reset" then
         local db = GetDB()
         db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
@@ -1930,6 +2683,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         Print("Version " .. VERSION)
     else
         Print("Commands: /charforever, reputation, currency, " ..
-            "sets, default, reset, scale <0.5-1.5>, version")
+            "sets, titles, default, reset, " ..
+            "scale <0.5-1.5>, version")
     end
 end
