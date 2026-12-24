@@ -1,9 +1,9 @@
--- CharForever 1.3.20
+-- CharForever 1.3.22
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.20"
+local VERSION = "1.3.22"
 local ADDON = "CharForever"
 
 local frame
@@ -11,7 +11,7 @@ local model
 local titleText, classText, versionText
 local equipButtons = {}
 local hoveredEquipButton
-local shiftBagButton, shiftBagOwner, shiftBagHideAt
+local altBagButton, altBagOwner, altBagHideAt
 local statRows = {}
 local repRows = {}
 local currencyRows = {}
@@ -590,7 +590,7 @@ end
 
 
 -- Stat difference between a candidate item and the equipped one,
--- shown under the comparison tooltip while holding Shift.
+-- shown under the comparison tooltip while holding Alt/Shift.
 local STAT_NAMES = {
     ITEM_MOD_STRENGTH_SHORT = "Strength",
     ITEM_MOD_AGILITY_SHORT = "Agility",
@@ -698,27 +698,27 @@ end
 
 
 -- "Place In Bags" bag icon, like the default sheet in Alan's
--- photos: holding Shift over an equipped item shows a small bag
+-- photos: holding Alt over an equipped item shows a small bag
 -- button between the slot and its tooltip (the tooltip shifts
 -- right to make room, comparison tooltip stays to its right).
 -- Clicking the bag unequips that item into the bags. Moving
 -- the mouse from the slot onto the bag must not dismiss it, so
 -- hiding is delayed briefly and cancelled while the mouse is
--- over either the slot or the bag; releasing Shift while already
+-- over either the slot or the bag; releasing Alt while already
 -- over the bag also keeps it clickable.
-local function HideShiftBagButton(hideTooltips)
-    shiftBagHideAt = nil
-    shiftBagOwner = nil
-    if shiftBagButton then shiftBagButton:Hide() end
+local function HideAltBagButton(hideTooltips)
+    altBagHideAt = nil
+    altBagOwner = nil
+    if altBagButton then altBagButton:Hide() end
     if hideTooltips then
         if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:Hide()
     end
 end
 
-local function ScheduleShiftBagHide()
-    if shiftBagButton and shiftBagButton:IsShown() then
-        shiftBagHideAt = GetTime() + 0.35
+local function ScheduleAltBagHide()
+    if altBagButton and altBagButton:IsShown() then
+        altBagHideAt = GetTime() + 0.35
     end
 end
 
@@ -745,19 +745,21 @@ local function PlaceEquippedInBags(slot)
         ClearCursor()
         Print("Your bags are full.")
     end
-    HideShiftBagButton(true)
+    HideAltBagButton(true)
     RefreshEquipment()
     if RefreshModel then RefreshModel() end
 end
 
-local function CreateShiftBagButton()
-    if shiftBagButton then return shiftBagButton end
+local function CreateAltBagButton()
+    if altBagButton then return altBagButton end
     local button = CreateFrame("Button", "CharForeverPlaceInBags",
         UIParent)
     button:SetWidth(44)
     button:SetHeight(44)
     button:SetFrameStrata("TOOLTIP")
-    button:SetFrameLevel(500)
+    button:SetFrameLevel(1000)
+    button:SetAlpha(1)
+    button:EnableMouse(true)
     button:SetToplevel(true)
     button:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -785,13 +787,13 @@ local function CreateShiftBagButton()
     highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
     highlight:SetBlendMode("ADD")
     button:SetScript("OnEnter", function(self)
-        shiftBagHideAt = nil
+        altBagHideAt = nil
         if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Place In Bags")
-        if shiftBagOwner then
+        if altBagOwner then
             local link = GetInventoryItemLink("player",
-                shiftBagOwner.slot)
+                altBagOwner.slot)
             if link then
                 GameTooltip:AddLine(link, 0.5, 0.5, 0.5)
             end
@@ -799,37 +801,39 @@ local function CreateShiftBagButton()
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function()
-        ScheduleShiftBagHide()
+        ScheduleAltBagHide()
     end)
     button:SetScript("OnClick", function()
-        if shiftBagOwner then
-            PlaceEquippedInBags(shiftBagOwner.slot)
+        if altBagOwner then
+            PlaceEquippedInBags(altBagOwner.slot)
         end
     end)
     button:SetScript("OnUpdate", function(self)
-        if not shiftBagHideAt then return end
+        if not altBagHideAt then return end
         if self:IsMouseOver() or
-            (shiftBagOwner and shiftBagOwner:IsMouseOver()) then
-            shiftBagHideAt = nil
+            (altBagOwner and altBagOwner:IsMouseOver()) then
+            altBagHideAt = nil
             return
         end
-        if GetTime() >= shiftBagHideAt then
+        if GetTime() >= altBagHideAt then
             local owner = GameTooltip:GetOwner()
-            HideShiftBagButton(owner == self or
-                owner == shiftBagOwner)
+            HideAltBagButton(owner == self or
+                owner == altBagOwner)
         end
     end)
     button:Hide()
-    shiftBagButton = button
+    altBagButton = button
     return button
 end
 
-local function ShowShiftBagButton(owner)
-    local button = CreateShiftBagButton()
-    shiftBagOwner = owner
-    shiftBagHideAt = nil
+local function ShowAltBagButton(owner)
+    local button = CreateAltBagButton()
+    altBagOwner = owner
+    altBagHideAt = nil
     button:ClearAllPoints()
     button:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+    button:SetAlpha(1)
+    button:EnableMouse(true)
     button:Show()
     button:Raise()
 end
@@ -937,24 +941,26 @@ local function CreateEquipButton(parent, slot, x, y)
     end)
     button:SetScript("OnEnter", function(self)
         hoveredEquipButton = self
-        SetSwapArrowsHighlighted(IsShiftKeyDown())
+        SetSwapArrowsHighlighted(IsAltKeyDown() or IsShiftKeyDown())
         local equipped = GetInventoryItemTexture("player", self.slot)
-        local showBag = equipped and IsShiftKeyDown()
+        local showBag = equipped and IsAltKeyDown()
         if showBag then
-            -- Shift the tooltip right so the bag icon fits
-            -- between the slot and the tooltip, like the
-            -- default sheet; comparison stays to its right.
+            -- Show the bag first, unconditionally: it does
+            -- not depend on a comparison alternative existing.
+            -- Tooltip anchors to the bag, comparison to its right.
+            ShowAltBagButton(self)
             GameTooltip:SetOwner(self, "ANCHOR_NONE")
             GameTooltip:ClearAllPoints()
-            GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", 52, 0)
+            GameTooltip:SetPoint("TOPLEFT", altBagButton,
+                "TOPRIGHT", 4, 0)
         else
-            HideShiftBagButton(false)
+            HideAltBagButton(false)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         end
         if equipped then
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
-                "Alt+click to equip best from bags, hold Shift to compare", 0.5, 0.5, 0.5)
+                "Alt+click to equip best, hold Alt for bag/compare (Shift also compares)", 0.5, 0.5, 0.5)
             if showBag then
                 GameTooltip:AddLine(
                     "Click the bag icon to place in bags",
@@ -973,12 +979,12 @@ local function CreateEquipButton(parent, slot, x, y)
                 "Alt+click to equip best from your bags", 0.5, 0.5, 0.5)
         end
         GameTooltip:Show()
-        if showBag then ShowShiftBagButton(self) end
-        -- Shift hover comparison, like the default sheet: the item
+        if showBag then ShowAltBagButton(self) end
+        -- Alt/Shift hover comparison, like the default sheet: the item
         -- on the cursor if there is one, otherwise the best
         -- alternative for this slot from the bags, with the stat
         -- change versus the equipped item.
-        if IsShiftKeyDown() and ShoppingTooltip1 then
+        if (IsAltKeyDown() or IsShiftKeyDown()) and ShoppingTooltip1 then
             local kind, _, cursorLink = GetCursorInfo()
             local compareLink, compareLabel
             if kind == "item" and cursorLink then
@@ -1007,14 +1013,23 @@ local function CreateEquipButton(parent, slot, x, y)
             ShoppingTooltip1:Hide()
         end
     end)
+    button:SetScript("OnUpdate", function(self)
+        if hoveredEquipButton == self and IsAltKeyDown() and
+            GetInventoryItemTexture("player", self.slot) and
+            not (altBagButton and altBagButton:IsShown() and
+                altBagOwner == self) then
+            local onEnter = self:GetScript("OnEnter")
+            if onEnter then onEnter(self) end
+        end
+    end)
     button:SetScript("OnLeave", function(self)
         if hoveredEquipButton == self then hoveredEquipButton = nil end
         SetSwapArrowsHighlighted(false)
-        if shiftBagButton and shiftBagButton:IsShown() and
-            shiftBagOwner == self then
+        if altBagButton and altBagButton:IsShown() and
+            altBagOwner == self then
             -- Mouse may be heading for the bag icon: keep the
             -- tooltips up briefly instead of dismissing them.
-            ScheduleShiftBagHide()
+            ScheduleAltBagHide()
         else
             if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
             GameTooltip:Hide()
@@ -3848,7 +3863,7 @@ local function CreateMainFrame()
     frame:SetScript("OnHide", function()
         pendingHide = false
         CloseSwapMenu()
-        HideShiftBagButton(true)
+        HideAltBagButton(true)
     end)
     frame:SetScript("OnShow", function()
         SetPortraitTexture(frame.portrait, "player")
@@ -3983,7 +3998,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         return
     end
     if event == "MODIFIER_STATE_CHANGED" then
-        -- Pressing/releasing Shift while hovering an equipped
+        -- Pressing/releasing Alt/Shift while hovering an equipped
         -- item lights/dims the swap arrows and refreshes
         -- the tooltip/compare right away.
         if hoveredEquipButton then

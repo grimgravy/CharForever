@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.20
+Version: 1.3.22
 
 ## Install
 
@@ -46,11 +46,11 @@ Version: 1.3.20
   **Alt+click** an equipped or empty slot equips the best
   alternative for that slot from your bags (highest item
   level, then quality), and
-  holding **Shift** while hovering an equipped item highlights
+  holding **Alt** while hovering an equipped item highlights
   all the swap arrows and shows a comparison tooltip (the item
   on your cursor, or the best alternative for that slot from
   your bags) with the stat change versus the equipped item,
-  plus a prominent **bag icon** between the slot and the tooltip
+  plus a prominent **bag icon** between the slot and the tooltip (always on Alt-hover of an equipped item, even with no comparison alternative in your bags; holding **Shift** also shows the comparison, without the bag icon)
   (green arrow, like the default sheet): hover it for
   "Place In Bags" and click it to unequip that item straight
   into your bags.
@@ -58,7 +58,7 @@ Version: 1.3.20
   combat, cooldown spiral on the slot). Right-clicking any
   other equipped item does nothing, so gear never
   drops into your bags by accident. Unequip by dragging the
-  item to your bags, Shift-hovering it and clicking the bag
+  item to your bags, Alt-hovering it and clicking the bag
   icon beside the tooltip, or swap it with the slot arrows /
   Alt+click (equips the best bag alternative). Drag items on/off slots, Shift-click to link,
   Ctrl-click for the dressing room. Equipment changes are
@@ -137,7 +137,8 @@ Version: 1.3.20
 - Average item level is the mean of equipped items (shirt
   excluded), not a gear score.
 
-Hold Shift while hovering an equipped slot to highlight the swap
-arrows; Alt+click the equipped item to equip the best bag
+Hold Alt while hovering an equipped slot to highlight the swap
+arrows, compare and show the "Place In Bags" bag icon (Shift
+also compares, without the bag); Alt+click the equipped item to equip the best bag
 alternative for that slot, or click a swap arrow to pick from
 the list (Alt+click a list item equips it).
