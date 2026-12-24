@@ -1,9 +1,9 @@
--- CharForever 1.3.0
+-- CharForever 1.3.1
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.0"
+local VERSION = "1.3.1"
 local ADDON = "CharForever"
 
 local frame
@@ -25,6 +25,9 @@ local originalToggleCharacter
 local dollFrame, swapMenu, swapCatcher, swapTitle, swapEmpty
 local swapRows, swapScroll, swapChild
 local swapSlot
+local swapArrows = {}
+local hoveredSwapArrow
+local altArrowsHighlighted = false
 local RefreshSets
 local RefreshModel
 local selectedSetIndex
@@ -33,6 +36,7 @@ local setIconButtons = {}
 local setsChild, setsEmptyText, selectedSetText
 local equipmentManagerCheck
 local RefreshTitles
+local ShowSetIconPicker
 local titlesChild, titlesEmptyText, currentTitleText
 local titleRows = {}
 
@@ -488,6 +492,30 @@ local function OpenSwapMenu(slot, anchor, side)
     end
 end
 
+local function StyleSwapArrow(arrow, highlighted)
+    if highlighted then
+        arrow:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+        arrow:SetBackdropColor(0.35, 0.25, 0.07, 1)
+        if arrow.text then arrow.text:SetTextColor(1, 1, 1) end
+    else
+        arrow:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        arrow:SetBackdropColor(0.09, 0.06, 0.04, 1)
+        if arrow.text then
+            arrow.text:SetTextColor(1, 0.82, 0.25)
+        end
+    end
+end
+
+-- Holding Alt over an equipped item lights up every swap
+-- arrow, so the swap affordance is obvious.
+local function SetSwapArrowsHighlighted(highlighted)
+    altArrowsHighlighted = highlighted and true or false
+    for _, arrow in pairs(swapArrows) do
+        StyleSwapArrow(arrow,
+            altArrowsHighlighted or arrow == hoveredSwapArrow)
+    end
+end
+
 local function CreateSwapArrow(parent, slot, x, y, side)
     local arrow = CreateFrame("Button", nil, parent)
     if side == "bottom" then
@@ -507,8 +535,15 @@ local function CreateSwapArrow(parent, slot, x, y, side)
     })
     arrow:SetBackdropColor(0.09, 0.06, 0.04, 1)
     arrow:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    arrow.slot = slot
+    arrow.side = side
+    swapArrows[slot] = arrow
+    if equipButtons[slot] then
+        equipButtons[slot].swapSide = side
+    end
     local text = arrow:CreateFontString(nil, "OVERLAY",
         "GameFontNormalSmall")
+    arrow.text = text
     text:SetPoint("CENTER", 0, 0)
     text:SetTextColor(1, 0.82, 0.25)
     if side == "left" then text:SetText(">")
@@ -518,13 +553,18 @@ local function CreateSwapArrow(parent, slot, x, y, side)
         OpenSwapMenu(slot, self, side)
     end)
     arrow:SetScript("OnEnter", function(self)
-        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+        hoveredSwapArrow = self
+        StyleSwapArrow(self, true)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Swap " .. (SLOT_NAMES[slot] or "item"))
+        GameTooltip:AddLine(
+            "Alt+click the equipped item does the same.",
+            0.5, 0.5, 0.5)
         GameTooltip:Show()
     end)
     arrow:SetScript("OnLeave", function(self)
-        self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        if hoveredSwapArrow == self then hoveredSwapArrow = nil end
+        StyleSwapArrow(self, altArrowsHighlighted)
         GameTooltip:Hide()
     end)
     return arrow
@@ -574,9 +614,19 @@ local function CreateEquipButton(parent, slot, x, y)
     highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
     highlight:SetBlendMode("ADD")
 
-    button:SetScript("OnClick", EquipClick)
+    button:SetScript("OnClick", function(self, mouseButton)
+        -- Alt+click an equipped item opens the same swap
+        -- list as its arrow.
+        if mouseButton == "LeftButton" and IsAltKeyDown() and
+            not CursorHasItem() then
+            OpenSwapMenu(self.slot, swapArrows[self.slot] or self,
+                self.swapSide)
+            return
+        end
+        EquipClick(self, mouseButton)
+    end)
     button:SetScript("OnDragStart", function(self)
-        if not InCombatLockdown() then
+        if not InCombatLockdown() and not IsAltKeyDown() then
             PickupInventoryItem(self.slot)
         end
     end)
@@ -589,15 +639,16 @@ local function CreateEquipButton(parent, slot, x, y)
     end)
     button:SetScript("OnEnter", function(self)
         hoveredEquipButton = self
+        SetSwapArrowsHighlighted(IsAltKeyDown())
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if GetInventoryItemTexture("player", self.slot) then
             GameTooltip:SetInventoryItem("player", self.slot)
-            if IsAltKeyDown() then
-                GameTooltip:AddLine(
-                    "Alt+click in bags swaps this item", 0.5, 0.5, 0.5)
-            end
+            GameTooltip:AddLine(
+                "Alt+click to swap this item", 0.5, 0.5, 0.5)
         else
             GameTooltip:SetText(SLOT_NAMES[self.slot] or "Empty")
+            GameTooltip:AddLine(
+                "Alt+click to equip from your bags", 0.5, 0.5, 0.5)
         end
         GameTooltip:Show()
         -- Alt hover: if holding a bag item on cursor, compare it
@@ -610,11 +661,16 @@ local function CreateEquipButton(parent, slot, x, y)
                 ShoppingTooltip1:SetHyperlink(cursorLink)
                 ShoppingTooltip1:AddLine("On Cursor", 0.5, 0.5, 0.5)
                 ShoppingTooltip1:Show()
+            else
+                ShoppingTooltip1:Hide()
             end
+        elseif ShoppingTooltip1 then
+            ShoppingTooltip1:Hide()
         end
     end)
     button:SetScript("OnLeave", function(self)
         if hoveredEquipButton == self then hoveredEquipButton = nil end
+        SetSwapArrowsHighlighted(false)
         if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:Hide()
     end)
@@ -1222,7 +1278,7 @@ local function SelectDisplayedSetByName(name)
     return false
 end
 
-local function CreateBlizzardSet(name)
+local function CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
     if not BlizzardEquipmentManagerAvailable() then
         Print("Blizzard Equipment Manager is not available " ..
             "on this client.")
@@ -1237,8 +1293,9 @@ local function CreateBlizzardSet(name)
             return false
         end
     end
-    local iconIndex = FindEquipmentSetIconIndex(
-        PreferredSetIconTexture())
+    local iconIndex = chosenIconIndex or
+        FindEquipmentSetIconIndex(chosenIcon or
+            PreferredSetIconTexture())
     local created = false
     if type(CreateEquipmentSet) == "function" then
         local ok = pcall(CreateEquipmentSet, name, iconIndex)
@@ -1347,9 +1404,9 @@ local function ItemIDFromLink(link)
     return tonumber(string.match(link, "item:(%d+)"))
 end
 
-local function CaptureCurrentGear(set)
+local function CaptureCurrentGear(set, chosenIcon)
     set.items = {}
-    set.icon = nil
+    set.icon = chosenIcon
     for slot = 1, 19 do
         local link = GetInventoryItemLink("player", slot)
         if link then
@@ -1359,11 +1416,14 @@ local function CaptureCurrentGear(set)
             end
         end
     end
-    -- Prefer a visible piece as the set icon.
-    for _, slot in ipairs({ 5, 1, 16, 3, 7 }) do
-        if set.items[slot] then
-            set.icon = GetInventoryItemTexture("player", slot)
-            break
+    -- Prefer a visible piece as the set icon, unless the
+    -- player picked one in the icon picker.
+    if not chosenIcon then
+        for _, slot in ipairs({ 5, 1, 16, 3, 7 }) do
+            if set.items[slot] then
+                set.icon = GetInventoryItemTexture("player", slot)
+                break
+            end
         end
     end
     if not set.icon then
@@ -1371,18 +1431,18 @@ local function CaptureCurrentGear(set)
     end
 end
 
-local function CreateNewSet(name)
+local function CreateNewSet(name, chosenIcon, chosenIconIndex)
     if not name or string.trim(name) == "" then
         name = "Set " .. (#GetDisplayedSets() + 1)
     end
-    name = string.trim(name)
+    name = string.sub(string.trim(name), 1, 16)
     if UseEquipmentManager() then
-        CreateBlizzardSet(name)
+        CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
         return
     end
     local sets = GetSets()
     local set = { name = name }
-    CaptureCurrentGear(set)
+    CaptureCurrentGear(set, chosenIcon)
     table.insert(sets, set)
     selectedSetIndex = #sets
     Print("Equipment set saved: " .. set.name)
@@ -1393,7 +1453,7 @@ local function SaveSelectedSet()
     if UseEquipmentManager() then
         local entry = GetSelectedDisplayedSet()
         if not entry then
-            StaticPopup_Show("CHARFOREVER_NEW_SET")
+            ShowSetIconPicker()
             return
         end
         SaveBlizzardSet(entry)
@@ -1402,10 +1462,10 @@ local function SaveSelectedSet()
     local sets = GetSets()
     local set = selectedSetIndex and sets[selectedSetIndex]
     if not set then
-        StaticPopup_Show("CHARFOREVER_NEW_SET")
+        ShowSetIconPicker()
         return
     end
-    CaptureCurrentGear(set)
+    CaptureCurrentGear(set, set.icon)
     Print("Equipment set updated: " .. set.name)
     if RefreshSets then RefreshSets() end
 end
@@ -1547,32 +1607,6 @@ local function EquipSelectedSet()
     if RefreshSets then RefreshSets() end
 end
 
-StaticPopupDialogs["CHARFOREVER_NEW_SET"] = {
-    text = "Name for the new equipment set:",
-    button1 = ACCEPT,
-    button2 = CANCEL,
-    hasEditBox = 1,
-    maxLetters = 24,
-    OnShow = function(self)
-        self.editBox:SetText("Set " .. (#GetDisplayedSets() + 1))
-        self.editBox:HighlightText()
-        self.editBox:SetFocus()
-    end,
-    OnAccept = function(self)
-        CreateNewSet(self.editBox:GetText())
-    end,
-    EditBoxOnEnterPressed = function(self)
-        CreateNewSet(self:GetText())
-        self:GetParent():Hide()
-    end,
-    EditBoxOnEscapePressed = function(self)
-        self:GetParent():Hide()
-    end,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-}
-
 local function RenameSelectedSet(newName)
     newName = string.trim(newName or "")
     if newName == "" then return end
@@ -1600,7 +1634,7 @@ StaticPopupDialogs["CHARFOREVER_RENAME_SET"] = {
     button1 = ACCEPT,
     button2 = CANCEL,
     hasEditBox = 1,
-    maxLetters = 24,
+    maxLetters = 16,
     OnShow = function(self)
         local entry = GetSelectedDisplayedSet()
         self.editBox:SetText(entry and entry.name or "")
@@ -2097,7 +2131,7 @@ local function CreateSetsPanel(parent)
 
     local newButton = CreateSetButton(panel, "+  New Set",
         16, -316, 232, function()
-            StaticPopup_Show("CHARFOREVER_NEW_SET")
+            ShowSetIconPicker()
         end)
     newButton.label:SetTextColor(0.2, 1, 0.2)
 
@@ -2123,6 +2157,438 @@ local function CreateSetsPanel(parent)
         end
     end)
     return panel
+end
+
+
+
+-- Set icon picker ------------------------------------------------
+-- New Set popup like the Blizzard Gear Manager: set name
+-- (16 characters max), a scrollable icon grid, the current
+-- selection previewed at the top right, and Ok/Cancel.
+-- Icons come from GetEquipmentSetIconInfo when the client
+-- provides it, then the macro icon list, then a curated
+-- fallback list. Every API call is guarded.
+
+local SET_ICON_FALLBACK = {
+    "INV_Misc_QuestionMark", "INV_Chest_Chain_04",
+    "INV_Helmet_03", "INV_Shoulder_05", "INV_Gauntlets_04",
+    "INV_Belt_03", "INV_Pants_04", "INV_Boots_01",
+    "INV_Bracer_02", "INV_Misc_Cape_02", "INV_Jewelry_Necklace_01",
+    "INV_Jewelry_Ring_03", "INV_Jewelry_TrinketPVP_01",
+    "INV_Sword_04", "INV_Axe_09", "INV_Mace_01",
+    "INV_Staff_13", "INV_Wand_01", "INV_Weapon_Bow_07",
+    "INV_Weapon_Rifle_01", "INV_Shield_04", "INV_Misc_Orb_01",
+    "INV_Misc_Bag_08", "INV_Misc_Coin_01", "INV_Misc_Gem_Diamond_01",
+    "INV_Potion_51", "INV_Drink_05", "INV_Misc_Food_11",
+    "INV_Misc_Bandage_01", "INV_Scroll_03", "INV_Misc_Book_09",
+    "INV_Misc_Key_03", "INV_Misc_Gear_01", "INV_Misc_Wrench_01",
+    "Spell_Holy_SealOfProtection", "Spell_Fire_FlameBolt",
+    "Spell_Frost_FrostBolt02", "Spell_Shadow_ShadowBolt",
+    "Spell_Nature_Lightning", "Spell_Holy_Heal",
+    "Ability_Warrior_Charge", "Ability_Rogue_Stealth",
+    "Ability_Hunter_BeastCall", "Ability_Druid_CatForm",
+    "Spell_DeathKnight_FrostPresence", "INV_Misc_Head_Dragon_01",
+    "Achievement_BG_winAB", "Achievement_Arena_2v2_7",
+    "INV_BannerPVP_01", "INV_BannerPVP_02",
+}
+
+local setIconList
+local pickerFrame, pickerNameBox, pickerPreview
+local pickerPreviewLabel, pickerCategoryButton
+local pickerScrollBar, pickerButtons = {}
+local pickerCategory = "all"
+local pickerScrollRow = 0
+local pickerSelectedTexture, pickerSelectedIndex
+local pickerRestoreTimer, pickerRestoreAt
+local PICKER_COLS, PICKER_ROWS = 10, 8
+
+local function BuildSetIconList()
+    if setIconList then return setIconList end
+    local icons, seen = {}, {}
+    local function AddIcon(texture, index)
+        if texture == nil or texture == "" then return end
+        local normalized = NormalizeSetIcon(texture)
+        local key = TextureBaseName(normalized) or
+            tostring(normalized)
+        if seen[key] then return end
+        seen[key] = true
+        table.insert(icons, {
+            texture = normalized,
+            index = index,
+            base = key,
+        })
+    end
+    local count
+    if type(GetNumMacroIcons) == "function" then
+        local ok, value = pcall(GetNumMacroIcons)
+        if ok then count = tonumber(value) end
+    end
+    if count and count > 2000 then count = 2000 end
+    if count and type(GetEquipmentSetIconInfo) == "function" then
+        for index = 1, count do
+            local ok, texture =
+                pcall(GetEquipmentSetIconInfo, index)
+            if ok then AddIcon(texture, index) end
+        end
+    end
+    if #icons < 10 and count and
+        type(GetMacroIconInfo) == "function" then
+        icons, seen = {}, {}
+        for index = 1, count do
+            local ok, texture = pcall(GetMacroIconInfo, index)
+            if ok then AddIcon(texture, index) end
+        end
+    end
+    if #icons < 10 then
+        icons, seen = {}, {}
+        for _, name in ipairs(SET_ICON_FALLBACK) do
+            AddIcon(name, nil)
+        end
+    end
+    setIconList = icons
+    return icons
+end
+
+local function PickerFilteredIcons()
+    local filtered = {}
+    for _, entry in ipairs(BuildSetIconList()) do
+        local base = entry.base or ""
+        local show = pickerCategory == "all" or
+            (pickerCategory == "equipment" and
+                string.sub(base, 1, 4) == "inv_") or
+            (pickerCategory == "abilities" and
+                (string.sub(base, 1, 6) == "spell_" or
+                    string.sub(base, 1, 8) == "ability_")) or
+            (pickerCategory == "other" and
+                string.sub(base, 1, 4) ~= "inv_" and
+                string.sub(base, 1, 6) ~= "spell_" and
+                string.sub(base, 1, 8) ~= "ability_")
+        if show then table.insert(filtered, entry) end
+    end
+    return filtered
+end
+
+local function RefreshPickerPreview()
+    if not pickerPreview then return end
+    pickerPreview:SetTexture(pickerSelectedTexture or
+        "Interface\\Icons\\INV_Misc_QuestionMark")
+    pickerPreview:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+end
+
+local function RefreshPickerGrid()
+    if not pickerFrame then return end
+    local icons = PickerFilteredIcons()
+    local rows = math.ceil(#icons / PICKER_COLS)
+    local maxRow = math.max(0, rows - PICKER_ROWS)
+    if pickerScrollRow > maxRow then pickerScrollRow = maxRow end
+    if pickerScrollRow < 0 then pickerScrollRow = 0 end
+    if pickerScrollBar then
+        pickerScrollBar:SetMinMaxValues(0, maxRow)
+        pickerScrollBar:SetValue(pickerScrollRow)
+        if maxRow > 0 then
+            pickerScrollBar:Show()
+        else
+            pickerScrollBar:Hide()
+        end
+    end
+    for slot = 1, PICKER_COLS * PICKER_ROWS do
+        local button = pickerButtons[slot]
+        local entry = icons[pickerScrollRow * PICKER_COLS + slot]
+        if button and entry then
+            button.entry = entry
+            button.icon:SetTexture(entry.texture)
+            button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            if entry.texture == pickerSelectedTexture then
+                button:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+                button:SetBackdropColor(0.25, 0.19, 0.07, 1)
+            else
+                button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+                button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+            end
+            button:Show()
+        elseif button then
+            button.entry = nil
+            button:Hide()
+        end
+    end
+    RefreshPickerPreview()
+end
+
+local function CreateSetIconPicker()
+    if pickerFrame then return pickerFrame end
+    local picker = CreateFrame("Frame",
+        "CharForeverSetIconPicker", UIParent)
+    pickerFrame = picker
+    picker:SetWidth(448)
+    picker:SetHeight(540)
+    picker:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    picker:SetFrameStrata("DIALOG")
+    picker:SetToplevel(true)
+    picker:SetMovable(true)
+    picker:EnableMouse(true)
+    picker:RegisterForDrag("LeftButton")
+    picker:SetScript("OnDragStart", function(self)
+        self:StartMoving()
+    end)
+    picker:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+    end)
+    ApplyWindowSkin(picker)
+    if UISpecialFrames then
+        table.insert(UISpecialFrames, "CharForeverSetIconPicker")
+    end
+
+    local title = picker:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    title:SetPoint("TOP", picker, "TOP", 0, -14)
+    title:SetTextColor(1, 0.82, 0.25)
+    title:SetText("New Equipment Set")
+
+    CreateCloseButton(picker, function() picker:Hide() end)
+
+    local nameLabel = picker:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    nameLabel:SetPoint("TOPLEFT", picker, "TOPLEFT", 16, -46)
+    nameLabel:SetTextColor(0.92, 0.85, 0.65)
+    nameLabel:SetText("Set name (16 characters max):")
+
+    pickerPreviewLabel = picker:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    pickerPreviewLabel:SetPoint("TOPRIGHT", picker, "TOPRIGHT",
+        -64, -42)
+    pickerPreviewLabel:SetJustifyH("RIGHT")
+    pickerPreviewLabel:SetTextColor(1, 0.82, 0.25)
+    pickerPreviewLabel:SetText("Current selection\n" ..
+        "Click an icon in the list")
+
+    local previewFrame = CreateFrame("Frame", nil, picker)
+    previewFrame:SetWidth(44)
+    previewFrame:SetHeight(44)
+    previewFrame:SetPoint("TOPRIGHT", picker, "TOPRIGHT", -14, -40)
+    previewFrame:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    previewFrame:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    previewFrame:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+    pickerPreview = previewFrame:CreateTexture(nil, "ARTWORK")
+    pickerPreview:SetPoint("TOPLEFT", 2, -2)
+    pickerPreview:SetPoint("BOTTOMRIGHT", -2, 2)
+
+    pickerNameBox = CreateFrame("EditBox", nil, picker)
+    pickerNameBox:SetWidth(252)
+    pickerNameBox:SetHeight(28)
+    pickerNameBox:SetPoint("TOPLEFT", picker, "TOPLEFT", 16, -68)
+    pickerNameBox:SetAutoFocus(false)
+    pickerNameBox:SetMaxLetters(16)
+    pickerNameBox:SetFontObject(GameFontHighlight)
+    pickerNameBox:SetTextInsets(8, 8, 0, 0)
+    pickerNameBox:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    pickerNameBox:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    pickerNameBox:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    pickerNameBox:SetScript("OnEnterPressed", function()
+        picker:Accept()
+    end)
+    pickerNameBox:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+        picker:Hide()
+    end)
+
+    local selectLabel = picker:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    selectLabel:SetPoint("TOPLEFT", picker, "TOPLEFT", 16, -112)
+    selectLabel:SetTextColor(0.92, 0.85, 0.65)
+    selectLabel:SetText("Select an icon:")
+
+    pickerCategoryButton = CreateSetButton(picker, "All icons",
+        300, -104, 132, function()
+            if pickerCategory == "all" then
+                pickerCategory = "equipment"
+                pickerCategoryButton.label:SetText("Equipment")
+            elseif pickerCategory == "equipment" then
+                pickerCategory = "abilities"
+                pickerCategoryButton.label:SetText("Abilities")
+            elseif pickerCategory == "abilities" then
+                pickerCategory = "other"
+                pickerCategoryButton.label:SetText("Other icons")
+            else
+                pickerCategory = "all"
+                pickerCategoryButton.label:SetText("All icons")
+            end
+            pickerScrollRow = 0
+            RefreshPickerGrid()
+        end)
+
+    local grid = CreateFrame("Frame", nil, picker)
+    grid:SetPoint("TOPLEFT", picker, "TOPLEFT", 12, -140)
+    grid:SetWidth(424)
+    grid:SetHeight(332)
+    ApplyPanelSkin(grid)
+    grid:EnableMouseWheel(true)
+    grid:SetScript("OnMouseWheel", function(_, delta)
+        pickerScrollRow = pickerScrollRow - delta
+        RefreshPickerGrid()
+    end)
+
+    for slot = 1, PICKER_COLS * PICKER_ROWS do
+        local column = (slot - 1) % PICKER_COLS
+        local row = math.floor((slot - 1) / PICKER_COLS)
+        local button = CreateFrame("Button", nil, grid)
+        button:SetWidth(36)
+        button:SetHeight(36)
+        button:SetPoint("TOPLEFT", grid, "TOPLEFT",
+            8 + column * 40, -8 - row * 40)
+        button:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 8,
+            insets = { left = 2, right = 2, top = 2, bottom = 2 },
+        })
+        button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+        button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+        button.icon = button:CreateTexture(nil, "ARTWORK")
+        button.icon:SetPoint("TOPLEFT", 2, -2)
+        button.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+        button:SetScript("OnClick", function(self)
+            if not self.entry then return end
+            pickerSelectedTexture = self.entry.texture
+            pickerSelectedIndex = self.entry.index
+            RefreshPickerGrid()
+        end)
+        button:SetScript("OnEnter", function(self)
+            if self.entry and self.entry.texture ~=
+                pickerSelectedTexture then
+                self:SetBackdropBorderColor(0.92, 0.85, 0.65, 1)
+            end
+        end)
+        button:SetScript("OnLeave", function()
+            RefreshPickerGrid()
+        end)
+        pickerButtons[slot] = button
+    end
+
+    pickerScrollBar = CreateFrame("Slider", nil, grid)
+    pickerScrollBar:SetOrientation("VERTICAL")
+    pickerScrollBar:SetWidth(16)
+    pickerScrollBar:SetHeight(316)
+    pickerScrollBar:SetPoint("TOPRIGHT", grid, "TOPRIGHT", -4, -8)
+    pickerScrollBar:SetMinMaxValues(0, 0)
+    pickerScrollBar:SetValueStep(1)
+    pickerScrollBar:SetThumbTexture(
+        "Interface\\Buttons\\UI-ScrollBar-Knob")
+    pickerScrollBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        tile = true, tileSize = 16,
+        insets = { left = 4, right = 4, top = 0, bottom = 0 },
+    })
+    pickerScrollBar:SetBackdropColor(0.10, 0.07, 0.04, 0.8)
+    pickerScrollBar:SetScript("OnValueChanged", function(_, value)
+        local row = math.floor(value + 0.5)
+        if row ~= pickerScrollRow then
+            pickerScrollRow = row
+            RefreshPickerGrid()
+        end
+    end)
+
+    function picker:Accept()
+        local name = pickerNameBox:GetText() or ""
+        picker:Hide()
+        CreateNewSet(name, pickerSelectedTexture,
+            pickerSelectedIndex)
+    end
+
+    CreateSetButton(picker, "Ok", 228, -492, 96, function()
+        picker:Accept()
+    end)
+    local cancel = CreateSetButton(picker, "Cancel",
+        336, -492, 96, function()
+            picker:Hide()
+        end)
+    cancel.label:SetTextColor(1, 0.35, 0.3)
+
+    -- While the picker is open, Esc should cancel only the
+    -- picker, not also close the character window behind it.
+    -- The main frame goes back into UISpecialFrames a moment
+    -- after the picker hides, so the same Esc press that
+    -- closed the picker cannot then close the main window.
+    pickerRestoreTimer = CreateFrame("Frame", nil, UIParent)
+    pickerRestoreTimer:SetWidth(1)
+    pickerRestoreTimer:SetHeight(1)
+    pickerRestoreTimer:SetAlpha(0)
+    pickerRestoreTimer:EnableMouse(false)
+    pickerRestoreTimer:SetScript("OnUpdate", function(self)
+        if not pickerRestoreAt or GetTime() < pickerRestoreAt then
+            return
+        end
+        pickerRestoreAt = nil
+        self:Hide()
+        if UISpecialFrames and not pickerFrame:IsShown() then
+            local found = false
+            for _, name in ipairs(UISpecialFrames) do
+                if name == "CharForeverFrame" then
+                    found = true
+                    break
+                end
+            end
+            if not found then
+                table.insert(UISpecialFrames, "CharForeverFrame")
+            end
+        end
+    end)
+    pickerRestoreTimer:Hide()
+    picker:SetScript("OnShow", function()
+        pickerRestoreAt = nil
+        if pickerRestoreTimer then pickerRestoreTimer:Hide() end
+        if UISpecialFrames then
+            for index = #UISpecialFrames, 1, -1 do
+                if UISpecialFrames[index] == "CharForeverFrame" then
+                    table.remove(UISpecialFrames, index)
+                end
+            end
+        end
+    end)
+    picker:SetScript("OnHide", function()
+        if pickerNameBox then pickerNameBox:ClearFocus() end
+        pickerRestoreAt = GetTime() + 0.2
+        if pickerRestoreTimer then pickerRestoreTimer:Show() end
+    end)
+    picker:Hide()
+    return picker
+end
+
+ShowSetIconPicker = function()
+    local picker = CreateSetIconPicker()
+    pickerCategory = "all"
+    if pickerCategoryButton then
+        pickerCategoryButton.label:SetText("All icons")
+    end
+    pickerScrollRow = 0
+    -- Start from the worn gear icon, like before, and
+    -- highlight it in the grid when it is in the list.
+    pickerSelectedTexture = PreferredSetIconTexture()
+    pickerSelectedIndex = nil
+    local wanted = TextureBaseName(pickerSelectedTexture)
+    for index, entry in ipairs(BuildSetIconList()) do
+        if entry.base == wanted then
+            pickerSelectedTexture = entry.texture
+            pickerSelectedIndex = entry.index
+            pickerScrollRow = math.max(0,
+                math.floor((index - 1) / PICKER_COLS) - 2)
+            break
+        end
+    end
+    pickerNameBox:SetText("Set " .. (#GetDisplayedSets() + 1))
+    pickerNameBox:HighlightText()
+    picker:Show()
+    pickerNameBox:SetFocus()
+    RefreshPickerGrid()
 end
 
 
@@ -2610,8 +3076,22 @@ pcall(eventFrame.RegisterEvent, eventFrame,
     "KNOWN_TITLES_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_NAME_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "MODIFIER_STATE_CHANGED")
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
+    if event == "MODIFIER_STATE_CHANGED" then
+        -- Pressing/releasing Alt while hovering an equipped
+        -- item lights/dims the swap arrows and refreshes
+        -- the tooltip/compare right away.
+        if hoveredEquipButton then
+            local onEnter = hoveredEquipButton:GetScript("OnEnter")
+            if onEnter then onEnter(hoveredEquipButton) end
+        else
+            SetSwapArrowsHighlighted(false)
+        end
+        return
+    end
     if event == "ADDON_LOADED" and arg1 == ADDON then
         if GetDB().useEquipmentManager and
             type(SetCVar) == "function" then

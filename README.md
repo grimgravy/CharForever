@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.0
+Version: 1.3.1
 
 ## Install
 
@@ -34,6 +34,9 @@ Version: 1.3.0
   that slot, icon + quality-colored name, scrollable; click an
   item to equip it. Works on empty slots too. Click elsewhere
   or press Esc to close. In combat only weapon swaps are allowed.
+  **Alt+click** an equipped item opens the same swap list, and
+  holding **Alt** while hovering an equipped item highlights
+  all the swap arrows.
 - Right-click an equipped item to unequip it to your backpack,
   drag items on/off slots, Shift-click to link, Ctrl-click for
   the dressing room. Equipment changes are blocked in combat
@@ -47,9 +50,14 @@ Version: 1.3.0
   progress) and Currency (honor, arena points, lifetime kills
   and tokens).
 - Equipment Sets tab with an "Equipment Sets" title bar and set
-  icons on top, like Forever. **+ New Set** saves your currently
-  equipped gear under a name you type (icon from your chest/head/
-  weapon), **Equip** equips the selected set, **Save** overwrites
+  icons on top, like Forever. **+ New Set** opens a popup like
+  the Blizzard Gear Manager: set name (16 characters max), a
+  scrollable icon grid (All icons / Equipment / Abilities /
+  Other icons) with the current selection previewed at the top
+  right, and **Ok** / **Cancel**. Ok saves your currently
+  equipped gear under that name and icon (starting from your
+  chest/head/weapon icon), **Equip** equips the selected set,
+  **Save** overwrites
   the selected set with what you are wearing now, plus **Rename**
   and **Delete**.
 - **Use Equipment Manager** checkbox in the Sets tab (saved in
@@ -58,7 +66,9 @@ Version: 1.3.0
   `SaveEquipmentSet` to save/create on 3.3.5, and
   `CreateEquipmentSet` first when a client provides it);
   unchecked, it uses CharForever's own per-character
-  SavedVariables sets, equipping from your bags and reporting
+  SavedVariables sets (the picked icon is stored with the set;
+  for Blizzard sets its icon index is passed to
+  `SaveEquipmentSet`), equipping from your bags and reporting
   anything missing. Own sets unequip slots the set leaves empty
   and swap only weapons in combat; Blizzard sets cannot be
   equipped in combat. All Blizzard APIs are guarded, so clients
@@ -94,5 +104,6 @@ Version: 1.3.0
 - Average item level is the mean of equipped items (shirt
   excluded), not a gear score.
 
-Hold Alt while hovering an equipped slot for a swap hint;
-Alt+click in BagForever swaps the item.
+Hold Alt while hovering an equipped slot to highlight the swap
+arrows; Alt+click the equipped item (or Alt+click in BagForever)
+to swap it.
