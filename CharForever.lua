@@ -1,9 +1,9 @@
--- CharForever 1.3.23
+-- CharForever 1.3.24
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.23"
+local VERSION = "1.3.24"
 local ADDON = "CharForever"
 
 local frame
@@ -314,21 +314,57 @@ local function CloseSwapMenu()
 end
 
 local function EquipBagItem(bag, bagSlot, slot, link)
+    if not slot then return false end
     if InCombatLockdown() and slot < 16 then
         Print("You cannot change armor in combat. Weapons only.")
-        return
+        return false
+    end
+    -- Equip directly by link into the exact slot first. The old
+    -- pickup swap (PickupContainerItem + PickupInventoryItem +
+    -- ClearCursor) could silently do nothing / undo itself:
+    -- after the swap the cursor holds the previously equipped
+    -- item, and ClearCursor returns it to where it came from,
+    -- which can swap the old item straight back. EquipItemByName
+    -- with a slot also lands rings/trinkets/weapons in the slot
+    -- that was clicked, in and out of combat (weapon swap is
+    -- allowed in combat; armor is guarded above).
+    if link then
+        EquipItemByName(link, slot)
+        if GetInventoryItemLink("player", slot) == link then
+            CloseSwapMenu()
+            return true
+        end
     end
     if InCombatLockdown() then
-        -- Weapon swap is allowed in combat.
-        EquipItemByName(link, slot)
-    else
+        CloseSwapMenu()
+        return false
+    end
+    -- Fallback pickup swap, only while that bag slot still
+    -- holds the item we meant to equip.
+    if bag and bagSlot and
+        (not link or GetContainerItemLink(bag, bagSlot) == link) then
+        if CursorHasItem() then ClearCursor() end
         PickupContainerItem(bag, bagSlot)
         if CursorHasItem() then
             PickupInventoryItem(slot)
+        end
+        if CursorHasItem() then
+            -- Cursor now holds the previously equipped item:
+            -- put it in the bags explicitly instead of
+            -- ClearCursor, which can swap it back.
+            PutItemInBackpack()
+            if CursorHasItem() then
+                for bagIndex = 1, 4 do
+                    PutItemInBag(bagIndex + 19)
+                    if not CursorHasItem() then break end
+                end
+            end
             if CursorHasItem() then ClearCursor() end
         end
     end
     CloseSwapMenu()
+    return link and
+        GetInventoryItemLink("player", slot) == link or false
 end
 
 local function GetSwapRow(index)
@@ -945,6 +981,15 @@ local function GetAltFlyoutButton(index)
     local button = CreateFrame("Button", nil, altFlyout)
     button:SetWidth(38)
     button:SetHeight(38)
+    -- A plain Button does not reliably receive Alt+clicks
+    -- without explicit click registration, and the flyout
+    -- parent/tooltip must never sit over the icons: register
+    -- every click, enable the mouse and lift the icons above
+    -- the flyout (TOOLTIP/900) and the bag icon (TOOLTIP/1000).
+    button:RegisterForClicks("AnyUp")
+    button:EnableMouse(true)
+    button:SetFrameStrata("TOOLTIP")
+    button:SetFrameLevel(1002)
     button:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -979,13 +1024,33 @@ local function GetAltFlyoutButton(index)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", ScheduleAltBagHide)
-    button:SetScript("OnClick", function(self)
-        if altFlyoutOwner then
-            EquipBagItem(self.bag, self.bagSlot,
-                altFlyoutOwner.slot, self.link)
-            HideAltBagButton(true)
+    local function FlyoutButtonClick(self, mouseButton)
+        if mouseButton and mouseButton ~= "LeftButton" then
+            return
         end
-    end)
+        -- Use the slot stored on the button when the flyout was
+        -- shown, not altFlyoutOwner: the delayed-hide timer can
+        -- clear the owner between mouse down and up, which made
+        -- the click do nothing. OnMouseUp and OnClick both call
+        -- this (Alt+click can swallow one of them), debounced so
+        -- the item is equipped exactly once.
+        local now = GetTime()
+        if self.lastFlyoutClick and
+            now - self.lastFlyoutClick < 0.5 then
+            return
+        end
+        self.lastFlyoutClick = now
+        local slot = self.targetSlot or
+            (altFlyoutOwner and altFlyoutOwner.slot)
+        if slot and self.bag and self.bagSlot then
+            EquipBagItem(self.bag, self.bagSlot, slot, self.link)
+            HideAltBagButton(true)
+            RefreshEquipment()
+            if RefreshModel then RefreshModel() end
+        end
+    end
+    button:SetScript("OnMouseUp", FlyoutButtonClick)
+    button:SetScript("OnClick", FlyoutButtonClick)
     altFlyoutButtons[index] = button
     return button
 end
@@ -1024,6 +1089,10 @@ local function ShowAltFlyout(owner)
         local button = GetAltFlyoutButton(index)
         button.bag, button.bagSlot, button.link =
             item.bag, item.bagSlot, item.link
+        button.targetSlot = owner.slot
+        button:EnableMouse(true)
+        button:SetFrameStrata("TOOLTIP")
+        button:SetFrameLevel(1002)
         button:ClearAllPoints()
         button:SetPoint("TOPLEFT", flyout, "TOPLEFT",
             6 + ((index - 1) % cols) * 42,
