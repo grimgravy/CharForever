@@ -1,9 +1,9 @@
--- CharForever 1.3.11
+-- CharForever 1.3.13
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.11"
+local VERSION = "1.3.13"
 local ADDON = "CharForever"
 
 local frame
@@ -748,6 +748,40 @@ local function AverageItemLevel()
     return Num(total / count)
 end
 
+
+-- Exact Blizzard-style stat tooltip helpers. Prefer the client's
+-- own GlobalStrings (localized, exact wording) when present;
+-- fall back to the English 3.3.5 wording with the same values.
+local function GlobalTip(name, fallback, ...)
+    local text = _G[name]
+    if type(text) == "string" then
+        local ok, formatted = pcall(string.format, text, ...)
+        if ok and formatted and not string.find(formatted, "%%[0-9.]*[dfgs]") then
+            return formatted
+        end
+    end
+    if fallback then
+        local ok, formatted = pcall(string.format, fallback, ...)
+        if ok then return formatted end
+        return fallback
+    end
+    return nil
+end
+
+local function ArmorReduction(armor, level)
+    armor = armor or 0
+    level = level or 80
+    local levelModifier = level
+    if levelModifier > 59 then
+        levelModifier = levelModifier + (4.5 * (levelModifier - 59))
+    end
+    local temp = armor / ((85 * levelModifier) + 400)
+    local reduction = 100 * (temp / (temp + 1))
+    if reduction > 75 then reduction = 75 end
+    if reduction < 0 then reduction = 0 end
+    return reduction
+end
+
 local function BuildStats()
     local sections = {}
     local function Section(title)
@@ -769,11 +803,11 @@ local function BuildStats()
         ["General|Rested"] = "Rested experience: kills grant bonus experience until this runs out.",
         ["General|Average Item Level"] = "The average item level of your equipped gear (shirt excluded). Higher usually means stronger gear.",
         ["General|Armor"] = "Reduces physical damage taken. More armor means less physical damage.",
-        ["Primary Attributes|Strength"] = "Increases melee attack power for most classes and how much you can block with a shield.",
-        ["Primary Attributes|Agility"] = "Increases attack power for agility classes, critical strike chance, armor and dodge.",
-        ["Primary Attributes|Stamina"] = "Increases your maximum health.",
-        ["Primary Attributes|Intellect"] = "Increases maximum mana and spell critical strike chance.",
-        ["Primary Attributes|Spirit"] = "Increases health and mana regeneration.",
+        ["Base Stats|Strength"] = "Increases melee attack power for most classes and how much you can block with a shield.",
+        ["Base Stats|Agility"] = "Increases attack power for agility classes, critical strike chance, armor and dodge.",
+        ["Base Stats|Stamina"] = "Increases your maximum health.",
+        ["Base Stats|Intellect"] = "Increases maximum mana and spell critical strike chance.",
+        ["Base Stats|Spirit"] = "Increases health and mana regeneration.",
         ["Melee|Damage"] = "The damage range of your main-hand melee weapon swings.",
         ["Melee|Off Hand Damage"] = "The damage range of your off-hand melee weapon swings.",
         ["Melee|Speed"] = "Seconds between melee swings (main hand / off hand).",
@@ -808,11 +842,18 @@ local function BuildStats()
         ["Resistances|Shadow"] = "Reduces Shadow damage taken.",
         ["Resistances|Arcane"] = "Reduces Arcane damage taken.",
     }
-    local function Row(section, label, value, tip)
+    local function Row(section, label, value, tip, color)
         table.insert(section.rows, {
-            label = label, value = tostring(value),
+            label = label, value = tostring(value), color = color,
             tip = tip or STAT_TIPS[section.title .. "|" .. label],
         })
+    end
+    local function BonusColor(base, effective)
+        if base and effective then
+            if effective > base then return { 0.2, 1, 0.2 } end
+            if effective < base then return { 1, 0.2, 0.2 } end
+        end
+        return { 1, 1, 1 }
     end
 
     local general = Section("General")
@@ -839,14 +880,82 @@ local function BuildStats()
     end
     Row(general, "Average Item Level", AverageItemLevel())
     local _, armor = Call(UnitArmor, "player")
-    Row(general, "Armor", Num(armor))
+    local playerLevel = Call(UnitLevel, "player") or 80
+    local armorTip = GlobalTip("STAT_ARMOR_TOOLTIP",
+        "Reduces Physical Damage taken by %.2f%%",
+        ArmorReduction(armor, playerLevel))
+    Row(general, "Armor", Num(armor), armorTip)
 
-    local primary = Section("Primary Attributes")
+    local primary = Section("Base Stats")
     local names = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
+    local primaryValues = {}
+    local primaryColors = {}
     for i = 1, 5 do
-        local _, effective = Call(UnitStat, "player", i)
-        Row(primary, names[i], Num(effective))
+        local base, effective = Call(UnitStat, "player", i)
+        primaryValues[i] = effective
+        primaryColors[i] = BonusColor(base, effective)
     end
+    local function PrimaryTip(i)
+        local effective = primaryValues[i]
+        if not effective then return nil end
+        if i == 1 then
+            local attackPower = Call(GetAttackPowerForStat, 1, effective) or 0
+            local blockValue = math.floor(effective / 20)
+            return GlobalTip("STAT_STRENGTH_TOOLTIP",
+                "Increases Attack Power by %d\n" ..
+                "Increases the amount of damage that can be blocked with a shield by %d",
+                attackPower, blockValue)
+        elseif i == 2 then
+            local attackPower = Call(GetAttackPowerForStat, 2, effective) or 0
+            local critChance = Call(GetCritChanceFromAgility, "player") or 0
+            return GlobalTip("STAT_AGILITY_TOOLTIP",
+                "Increases Attack Power by %d\n" ..
+                "Increases the chance to score a critical hit by %.2f%%\n" ..
+                "Increases Armor by %d",
+                attackPower, critChance, effective * 2)
+        elseif i == 3 then
+            local health = effective
+            if effective > 20 then
+                health = (effective - 20) * 10 + 20
+            end
+            return GlobalTip("STAT_STAMINA_TOOLTIP",
+                "Increases Health by %d", health)
+        elseif i == 4 then
+            local mana = effective
+            if effective > 20 then
+                mana = (effective - 20) * 15 + 20
+            end
+            local critChance = Call(GetSpellCritChanceFromIntellect, "player") or 0
+            return GlobalTip("STAT_INTELLECT_TOOLTIP",
+                "Increases Mana by %d\n" ..
+                "Increases chance to score a critical hit with spells by %.2f%%",
+                mana, critChance)
+        else
+            local healthRegen = Call(GetUnitHealthRegenRateFromSpirit, "player")
+            local manaRegenRate = Call(GetUnitManaRegenRateFromSpirit, "player")
+            if healthRegen and manaRegenRate then
+                return GlobalTip("STAT_SPIRIT_TOOLTIP",
+                    "Increases Health Regeneration by %d per 5 seconds while not in combat\n" ..
+                    "Increases Mana Regeneration by %d per 5 seconds while not casting",
+                    healthRegen * 5, manaRegenRate * 5)
+            end
+            local baseRegen, castingRegen = Call(GetManaRegen)
+            if baseRegen then
+                return string.format(
+                    "%d mana regenerated every 5 seconds while not casting\n" ..
+                    "%d mana regenerated every 5 seconds while casting",
+                    baseRegen * 5, (castingRegen or 0) * 5)
+            end
+        end
+        return nil
+    end
+    for i = 1, 5 do
+        Row(primary, names[i], Num(primaryValues[i]), PrimaryTip(i),
+            primaryColors[i])
+    end
+    local armorBase, armorEffective = Call(UnitArmor, "player")
+    Row(primary, "Armor", Num(armorEffective), armorTip,
+        BonusColor(armorBase, armorEffective))
 
     local melee = Section("Melee")
     local lowDmg, hiDmg, offLow, offHi = Call(UnitDamage, "player")
@@ -858,25 +967,53 @@ local function BuildStats()
     Row(melee, "Speed", string.format("%.2f", mainSpeed or 0) ..
         (offSpeed and (" / " .. string.format("%.2f", offSpeed)) or ""))
     local apBase, apPos, apNeg = Call(UnitAttackPower, "player")
-    Row(melee, "Attack Power", Num((apBase or 0) + (apPos or 0) + (apNeg or 0)))
+    local meleeAP = (apBase or 0) + (apPos or 0) + (apNeg or 0)
+    Row(melee, "Attack Power", Num(meleeAP),
+        string.format("Increases melee damage by %.1f damage per second",
+            meleeAP / 14))
     Row(melee, "Hit Rating", Num(Call(GetCombatRating, 6)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 6)) .. ")")
-    Row(melee, "Crit Chance", Pct(Call(GetCritChance)))
-    Row(melee, "Expertise", Num(Call(GetExpertise)))
+        " (" .. Pct(Call(GetCombatRatingBonus, 6)) .. ")",
+        string.format("Increases your chance to hit with melee attacks by %.2f%% (%d hit rating)",
+            Call(GetCombatRatingBonus, 6) or 0,
+            Call(GetCombatRating, 6) or 0))
+    Row(melee, "Crit Chance", Pct(Call(GetCritChance)),
+        string.format("Your melee attacks have a %.2f%% chance to critically strike for extra damage",
+            Call(GetCritChance) or 0))
+    local expertiseMain, expertiseOff = Call(GetExpertisePercent)
+    Row(melee, "Expertise", Num(Call(GetExpertise)),
+        string.format("Reduces the chance your melee attacks are dodged or parried by %.2f%%",
+            expertiseMain or 0) ..
+            (expertiseOff and expertiseOff ~= expertiseMain and
+                string.format(" (off hand %.2f%%)", expertiseOff) or ""))
     Row(melee, "Haste Rating", Num(Call(GetCombatRating, 18)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 18)) .. ")")
+        " (" .. Pct(Call(GetCombatRatingBonus, 18)) .. ")",
+        string.format("Increases your melee attack speed by %.2f%% (%d haste rating)",
+            Call(GetCombatRatingBonus, 18) or 0,
+            Call(GetCombatRating, 18) or 0))
+    local armorPen = Call(GetArmorPenetration) or
+        Call(GetCombatRatingBonus, 25) or 0
     Row(melee, "Armor Penetration", Num(Call(GetCombatRating, 25)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 25)) .. ")")
+        " (" .. Pct(Call(GetCombatRatingBonus, 25)) .. ")",
+        string.format("Your melee attacks ignore %.2f%% of the target's armor (%d armor penetration rating)",
+            armorPen, Call(GetCombatRating, 25) or 0))
 
     local ranged = Section("Ranged")
     local rSpeed, rLow, rHi = Call(UnitRangedDamage, "player")
     Row(ranged, "Damage", Num(rLow) .. " - " .. Num(rHi))
     Row(ranged, "Speed", string.format("%.2f", rSpeed or 0))
     local rapBase, rapPos, rapNeg = Call(UnitRangedAttackPower, "player")
-    Row(ranged, "Attack Power", Num((rapBase or 0) + (rapPos or 0) + (rapNeg or 0)))
+    local rangedAP = (rapBase or 0) + (rapPos or 0) + (rapNeg or 0)
+    Row(ranged, "Attack Power", Num(rangedAP),
+        string.format("Increases ranged damage by %.1f damage per second",
+            rangedAP / 14))
     Row(ranged, "Hit Rating", Num(Call(GetCombatRating, 7)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 7)) .. ")")
-    Row(ranged, "Crit Chance", Pct(Call(GetRangedCritChance)))
+        " (" .. Pct(Call(GetCombatRatingBonus, 7)) .. ")",
+        string.format("Increases your chance to hit with ranged attacks by %.2f%% (%d hit rating)",
+            Call(GetCombatRatingBonus, 7) or 0,
+            Call(GetCombatRating, 7) or 0))
+    Row(ranged, "Crit Chance", Pct(Call(GetRangedCritChance)),
+        string.format("Your ranged attacks have a %.2f%% chance to critically strike for extra damage",
+            Call(GetRangedCritChance) or 0))
 
     local spell = Section("Spell")
     local schools = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
@@ -897,7 +1034,10 @@ local function BuildStats()
         "Increases the healing of your healing spells by up to " ..
         Num(bonusHealing) .. ".")
     Row(spell, "Hit Rating", Num(Call(GetCombatRating, 8)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 8)) .. ")")
+        " (" .. Pct(Call(GetCombatRatingBonus, 8)) .. ")",
+        string.format("Increases your chance to hit with spells by %.2f%% (%d hit rating)",
+            Call(GetCombatRatingBonus, 8) or 0,
+            Call(GetCombatRating, 8) or 0))
     local bestCrit = nil
     for school = 2, 7 do
         local crit = Call(GetSpellCritChance, school)
@@ -905,27 +1045,72 @@ local function BuildStats()
             bestCrit = crit
         end
     end
-    Row(spell, "Crit Chance", Pct(bestCrit))
+    Row(spell, "Crit Chance", Pct(bestCrit),
+        string.format("Your spells have a %.2f%% chance to critically strike for extra damage or healing (best school shown)",
+            bestCrit or 0))
     Row(spell, "Haste Rating", Num(Call(GetCombatRating, 20)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 20)) .. ")")
-    local manaRegen = Call(GetManaRegen)
-    Row(spell, "Mana Regen", Num((manaRegen or 0) * 5) .. " / 5s")
+        " (" .. Pct(Call(GetCombatRatingBonus, 20)) .. ")",
+        string.format("Increases your spell casting speed by %.2f%% (%d haste rating)",
+            Call(GetCombatRatingBonus, 20) or 0,
+            Call(GetCombatRating, 20) or 0))
+    local manaRegen, manaRegenCasting = Call(GetManaRegen)
+    Row(spell, "Mana Regen", Num((manaRegen or 0) * 5),
+        GlobalTip("MANA_REGEN_TOOLTIP",
+            "%d mana regenerated every 5 seconds while not casting\n" ..
+            "%d mana regenerated every 5 seconds while casting",
+            (manaRegen or 0) * 5, (manaRegenCasting or 0) * 5))
 
     local defense = Section("Defense")
-    Row(defense, "Armor", Num(armor))
+    Row(defense, "Armor", Num(armor), armorTip)
     local defBase, defMod = Call(UnitDefense, "player")
-    Row(defense, "Defense", Num((defBase or 0) + (defMod or 0)))
-    Row(defense, "Dodge", Pct(Call(GetDodgeChance)))
-    Row(defense, "Parry", Pct(Call(GetParryChance)))
-    Row(defense, "Block", Pct(Call(GetBlockChance)))
-    Row(defense, "Block Value", Num(Call(GetShieldBlock)))
-    Row(defense, "Resilience", Num(Call(GetCombatRating, 15)))
+    local defenseSkill = (defBase or 0) + (defMod or 0)
+    local defenseExtra = math.max(0, defenseSkill - playerLevel * 5)
+    local defenseBonus = defenseExtra * 0.04
+    Row(defense, "Defense", Num(defenseSkill),
+        GlobalTip("STAT_DEFENSE_TOOLTIP",
+            "Increases chance to Dodge, Block and Parry by %.2f%%\n" ..
+            "Decreases chance to be hit and critically hit by %.2f%%",
+            defenseBonus, defenseBonus))
+    local dodgeChance = Call(GetDodgeChance) or 0
+    Row(defense, "Dodge", Pct(dodgeChance),
+        GlobalTip("STAT_DODGE_TOOLTIP",
+            "Increases your chance to dodge by %.2f%% (%d dodge rating)",
+            Call(GetCombatRatingBonus, 3) or 0,
+            Call(GetCombatRating, 3) or 0))
+    local parryChance = Call(GetParryChance) or 0
+    Row(defense, "Parry", Pct(parryChance),
+        GlobalTip("STAT_PARRY_TOOLTIP",
+            "Increases your chance to parry by %.2f%% (%d parry rating)",
+            Call(GetCombatRatingBonus, 4) or 0,
+            Call(GetCombatRating, 4) or 0))
+    local blockChance = Call(GetBlockChance) or 0
+    Row(defense, "Block", Pct(blockChance),
+        GlobalTip("STAT_BLOCK_TOOLTIP",
+            "Increases your chance to block by %.2f%% (%d block rating)\n" ..
+            "Blocked attacks will not damage you for more than your block value",
+            Call(GetCombatRatingBonus, 5) or 0,
+            Call(GetCombatRating, 5) or 0))
+    local blockValue = Call(GetShieldBlock) or 0
+    Row(defense, "Block Value", Num(blockValue),
+        string.format("Blocked attacks deal %d less damage", blockValue))
+    local resilience = Call(GetCombatRating, 15) or 0
+    local resilienceBonus = Call(GetCombatRatingBonus, 15) or 0
+    Row(defense, "Resilience", Num(resilience),
+        GlobalTip("STAT_RESILIENCE_TOOLTIP",
+            "Decreases chance to be critically hit by %.2f%%.\n" ..
+            "Decreases damage taken from critical strikes by %.2f%%.\n" ..
+            "Decreases all damage taken from players and their pets or minions by %.2f%%.",
+            resilienceBonus,
+            math.min(33, resilienceBonus * 2.2),
+            math.min(30, resilienceBonus * 2)))
 
     local resist = Section("Resistances")
     local resistNames = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
     for school = 1, 6 do
         local _, effective = Call(UnitResistance, "player", school)
-        Row(resist, resistNames[school], Num(effective))
+        Row(resist, resistNames[school], Num(effective),
+            string.format("Reduces %s damage taken. %d resistance",
+                resistNames[school], effective or 0))
     end
     return sections
 end
@@ -943,11 +1128,14 @@ local function GetStatRow(index)
     row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
     row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.label:SetPoint("LEFT", 8, 0)
+    row.label:SetWidth(116)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
     row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     row.value:SetPoint("RIGHT", -8, 0)
+    row.value:SetWidth(80)
     row.value:SetJustifyH("RIGHT")
+    row.value:SetWordWrap(false)
     row.arrow = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     row.arrow:SetPoint("RIGHT", -8, 0)
     statRows[index] = row
@@ -958,6 +1146,11 @@ RefreshStats = function()
     if not statsChild then return end
     local sections = BuildStats()
     local db = GetDB()
+    if db.collapsed["Base Stats"] == nil and
+        db.collapsed["Primary Attributes"] ~= nil then
+        db.collapsed["Base Stats"] = db.collapsed["Primary Attributes"]
+        db.collapsed["Primary Attributes"] = nil
+    end
     local y = -12
     local index = 0
     for _, section in ipairs(sections) do
@@ -992,7 +1185,12 @@ RefreshStats = function()
                 row.label:SetText(data.label)
                 row.label:SetTextColor(0.92, 0.85, 0.65)
                 row.value:SetText(data.value)
-                row.value:SetTextColor(1, 1, 1)
+                if data.color then
+                    row.value:SetTextColor(data.color[1], data.color[2],
+                        data.color[3])
+                else
+                    row.value:SetTextColor(1, 1, 1)
+                end
                 row.arrow:SetText("")
                 row:SetScript("OnClick", nil)
                 row.tipLabel = data.label

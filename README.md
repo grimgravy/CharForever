@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.11
+Version: 1.3.13
 
 ## Install
 
@@ -56,8 +56,8 @@ Version: 1.3.11
   again cancels a queued open).
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
-  armor), Primary Attributes, Melee, Ranged, Spell, Defense and
-  Resistances. Hover any stat row (Bonus Healing included) for an explanation tooltip, like the default character sheet. Updates live as gear and stats change.
+  armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by gear/buffs, red when reduced, white otherwise), Melee, Ranged, Spell, Defense and
+  Resistances. Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
   Reputation (expandable faction list with standing and
   progress) and Currency (honor, arena points, lifetime kills
