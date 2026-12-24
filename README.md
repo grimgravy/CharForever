@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.8
+Version: 1.4.9
 
 ## Install
 
@@ -168,6 +168,7 @@ Version: 1.4.8
 - `/charforever scale 0.5-1.5` — set window scale
 - `/charforever reset` — reset position and scale
 - `/charforever version` — show version
+- `/charforever debug` — trinket overlay mouse/strata/level/attributes
 
 `/cforever` works as a short alias.
 
@@ -247,6 +248,20 @@ the list (Alt+click a list item equips it).
 - 1.4.7: fractional stat changes in the Shift comparison
   (weapon DPS) now show one decimal place, e.g.
   -67.1 Damage Per Second instead of -67.053558349609.
+- 1.4.9: right-click trinket use fixed. The sheet is no
+  longer SetToplevel (clicking/dragging it could raise its
+  plain equipment slots over the separate secure trinket
+  overlays in the same MEDIUM strata, swallowing the
+  right-click), the overlays sit at MEDIUM level 1000, and
+  every out-of-combat sync re-asserts their strata, level,
+  item attributes, click registration, mouse, hit rect and
+  position (syncs also run on tab switch and equipment
+  change). If a right-click still lands on the plain slot
+  (sheet opened or moved in combat, where the overlay
+  cannot re-sync), it now says so in chat instead of doing
+  nothing, and out of combat it re-seats the overlay for
+  the next click. `/charforever debug` prints the overlay
+  mouse/alpha/strata/level/type2/slot/hit-rect state.
 - 1.4.8: GearScore now shows in the character interface:
   beside race/class/level in the header and as a General
   stat row, using the GearScore addon's own API/global

@@ -1,10 +1,10 @@
--- CharForever 1.4.8
+-- CharForever 1.4.9
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.8"
+local VERSION = "1.4.9"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -211,6 +211,27 @@ function F.SyncSecureTrinkets()
     for _, button in pairs(secureTrinketButtons) do
         button:SetAlpha(open and 1 or 0)
         if not lockdown then
+            -- Re-assert everything the secure handler needs,
+            -- not just position/mouse: strata/level above the
+            -- plain slot (same MEDIUM strata as the sheet, far
+            -- above its children, below DIALOG popups and the
+            -- TOOLTIP-strata Alt flyout/bag icon), the item
+            -- attributes and the click registration. All of
+            -- these are protected on a secure frame in combat,
+            -- hence only here, out of combat. The sheet itself
+            -- is not SetToplevel, so clicking/dragging it can
+            -- no longer raise its plain slots over the overlay
+            -- and swallow the right-click (the plain slot's
+            -- right-click does nothing, which read as "trinket
+            -- cannot be clicked").
+            button:Show()
+            button:SetFrameStrata("MEDIUM")
+            button:SetFrameLevel(1000)
+            button:SetAttribute("type1", nil)
+            button:SetAttribute("type2", "item")
+            button:SetAttribute("slot", button.slot)
+            button:RegisterForClicks("LeftButtonUp",
+                "RightButtonUp")
             local plain = button.plainButton
             if plain and plain.GetLeft and plain:GetLeft() and
                 plain:GetTop() then
@@ -1335,6 +1356,26 @@ function F.CreateEquipButton(parent, slot, x, y)
     highlight:SetBlendMode("ADD")
 
     local function EquipButtonClick(self, mouseButton)
+        if mouseButton == "RightButton" and isTrinket and
+            self == button then
+            -- The plain slot got the right-click, so the
+            -- secure overlay missed it: it is stale (sheet
+            -- opened or moved in combat, where its mouse/
+            -- position cannot be re-synced) or was covered.
+            -- Out of combat, re-seat it so the next
+            -- right-click uses the trinket; in combat say why
+            -- instead of silently doing nothing.
+            if InCombatLockdown() then
+                F.Print("Right-click trinket use waits until " ..
+                    "combat ends (the sheet was opened or " ..
+                    "moved in combat).")
+            else
+                F.SyncSecureTrinkets()
+                F.Print("Trinket button re-synced; " ..
+                    "right-click again to use it.")
+            end
+            return
+        end
         -- Alt+click an equipped (or empty) slot equips the
         -- best alternative for that slot from your bags
         -- (highest item level, then quality). The swap
@@ -1529,7 +1570,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         overlay:EnableMouse(false)
         overlay:SetHitRectInsets(1000, 1000, 1000, 1000)
         overlay:SetFrameStrata("MEDIUM")
-        overlay:SetFrameLevel(500)
+        overlay:SetFrameLevel(1000)
         overlay:RegisterForClicks("LeftButtonUp",
             "RightButtonUp")
         overlay:RegisterForDrag("LeftButton")
@@ -3240,6 +3281,7 @@ function F.SelectTab(tab, keepSidePanel)
         end
     end
     F.RefreshAll()
+    F.SyncSecureTrinkets()
 end
 
 -- Expand/collapse arrow at the top right, under the close
@@ -5091,7 +5133,11 @@ function F.CreateMainFrame()
     frame:SetWidth(700)
     frame:SetHeight(520)
     frame:SetFrameStrata("MEDIUM")
-    frame:SetToplevel(true)
+    -- Not SetToplevel: raising the sheet on click could lift
+    -- its plain equipment slots over the separate secure
+    -- trinket overlays (same MEDIUM strata), swallowing the
+    -- right-click that uses the trinket.
+    frame:SetToplevel(false)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -5324,6 +5370,7 @@ function F.ToggleCharForever(tab)
         F.RestorePosition()
         frame:Show()
         if tab then F.SelectTab(tab) end
+        F.SyncSecureTrinkets()
     end
 end
 
@@ -5516,6 +5563,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             F.CloseSwapMenu()
             F.RefreshEquipment()
             F.RefreshModel()
+            F.SyncSecureTrinkets()
         end
         F.RefreshAll()
     end
@@ -5567,11 +5615,48 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         else
             F.Print("Usage: /charforever scale 0.5-1.5")
         end
+    elseif msg == "debug" then
+        F.Print("Version " .. VERSION .. " shown=" ..
+            tostring(frame and frame:IsShown()) ..
+            " lockdown=" .. tostring(InCombatLockdown()))
+        for slot = 13, 14 do
+            local overlay = secureTrinketButtons[slot]
+            local plain = equipButtons[slot]
+            if overlay and plain then
+                local left, right, top, bottom =
+                    overlay:GetHitRectInsets()
+                F.Print("trinket " .. slot ..
+                    " overlay mouse=" ..
+                    tostring(overlay:IsMouseEnabled()) ..
+                    " alpha=" ..
+                    string.format("%.2f", overlay:GetAlpha()) ..
+                    " strata=" .. overlay:GetFrameStrata() ..
+                    " level=" .. overlay:GetFrameLevel() ..
+                    " type2=" ..
+                    tostring(overlay:GetAttribute("type2")) ..
+                    " slot=" ..
+                    tostring(overlay:GetAttribute("slot")) ..
+                    " hit=" .. tostring(left) .. "," ..
+                    tostring(right) .. "," .. tostring(top) ..
+                    "," .. tostring(bottom) ..
+                    " at " ..
+                    string.format("%.0f,%.0f",
+                        overlay:GetLeft() or -1,
+                        overlay:GetTop() or -1) ..
+                    " plain level=" .. plain:GetFrameLevel() ..
+                    " at " ..
+                    string.format("%.0f,%.0f",
+                        plain:GetLeft() or -1,
+                        plain:GetTop() or -1))
+            else
+                F.Print("trinket " .. slot .. " overlay missing")
+            end
+        end
     elseif msg == "version" then
         F.Print("Version " .. VERSION)
     else
         F.Print("Commands: /charforever, reputation, currency, " ..
-            "sets, titles, skills, pets, default, reset, " ..
+            "sets, titles, skills, pets, default, reset, debug, " ..
             "scale <0.5-1.5>, version")
     end
 end
