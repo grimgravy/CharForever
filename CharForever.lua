@@ -1,15 +1,16 @@
--- CharForever 1.0.6
+-- CharForever 1.0.7
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.0.6"
+local VERSION = "1.0.7"
 local ADDON = "CharForever"
 
 local frame
 local model
 local titleText, classText, versionText
 local equipButtons = {}
+local hoveredEquipButton
 local statRows = {}
 local repRows = {}
 local currencyRows = {}
@@ -310,15 +311,34 @@ local function CreateEquipButton(parent, slot, x, y)
         end
     end)
     button:SetScript("OnEnter", function(self)
+        hoveredEquipButton = self
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if GetInventoryItemTexture("player", self.slot) then
             GameTooltip:SetInventoryItem("player", self.slot)
+            if IsAltKeyDown() then
+                GameTooltip:AddLine(
+                    "Alt+click in bags swaps this item", 0.5, 0.5, 0.5)
+            end
         else
             GameTooltip:SetText(SLOT_NAMES[self.slot] or "Empty")
         end
         GameTooltip:Show()
+        -- Alt hover: if holding a bag item on cursor, compare it
+        if IsAltKeyDown() and ShoppingTooltip1 then
+            local kind, _, cursorLink = GetCursorInfo()
+            if kind == "item" and cursorLink then
+                ShoppingTooltip1:SetOwner(GameTooltip, "ANCHOR_NONE")
+                ShoppingTooltip1:SetPoint("TOPLEFT", GameTooltip,
+                    "TOPRIGHT", 4, 0)
+                ShoppingTooltip1:SetHyperlink(cursorLink)
+                ShoppingTooltip1:AddLine("On Cursor", 0.5, 0.5, 0.5)
+                ShoppingTooltip1:Show()
+            end
+        end
     end)
-    button:SetScript("OnLeave", function()
+    button:SetScript("OnLeave", function(self)
+        if hoveredEquipButton == self then hoveredEquipButton = nil end
+        if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:Hide()
     end)
     equipButtons[slot] = button

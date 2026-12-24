@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.0.6
+Version: 1.0.7
 
 ## Install
 
@@ -59,3 +59,6 @@ Version: 1.0.6
   not replaced; they still open normally.
 - Average item level is the mean of equipped items (shirt
   excluded), not a gear score.
+
+Hold Alt while hovering an equipped slot for a swap hint;
+Alt+click in BagForever swaps the item.
