@@ -1,9 +1,10 @@
--- CharForever 1.3.31
+-- CharForever 1.4.0
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
--- the right, plus simple Reputation and Currency tabs.
+-- the right, plus Sets, Titles, Skills, Pets, Reputation
+-- and Currency tabs.
 
-local VERSION = "1.3.31"
+local VERSION = "1.4.0"
 local ADDON = "CharForever"
 
 local frame
@@ -48,6 +49,8 @@ local setIconButtons = {}
 local setsChild, setsEmptyText, selectedSetText
 local equipmentManagerCheck
 local RefreshTitles
+local RefreshSkills
+local RefreshPets
 local ShowSetIconPicker
 local titlesChild, titlesEmptyText, currentTitleText
 local titleRows = {}
@@ -2788,6 +2791,12 @@ local function RefreshAll()
     if currentTab == "titles" and RefreshTitles then
         RefreshTitles()
     end
+    if currentTab == "skills" and RefreshSkills then
+        RefreshSkills()
+    end
+    if currentTab == "pets" and RefreshPets then
+        RefreshPets()
+    end
 end
 
 local function SelectTab(tab, keepSidePanel)
@@ -2823,8 +2832,9 @@ end
 
 -- Expand/collapse arrow at the top right, under the close
 -- button, like Forever: ">" when the side panel (tabs +
--- stats/sets/titles/reputation/currency) is closed and the
--- window is narrow, "<" when it is open and the window is
+-- stats/sets/titles/skills/pets/reputation/currency) is
+-- closed and the window is narrow, "<" when it is open and
+-- the window is
 -- wide. State is remembered in SavedVariables.
 ApplySidePanel = function(open)
     if not frame then return end
@@ -3990,6 +4000,602 @@ local function CreateTitlesPanel(parent)
     return panel
 end
 
+-- Skills / Pets --------------------------------------------
+-- Skills lists every skill line from the default Skills tab
+-- (professions, secondary skills, weapon skills, class skills
+-- and languages) with rank, progress bar and expandable
+-- headers. Pets lists learned companions and mounts as
+-- clickable icons: click to summon/dismiss, drag to put the
+-- companion on an action bar. All 3.3.5 APIs are guarded.
+
+local skillRows = {}
+local skillsChild, skillsSummaryText
+local petButtons, petHeaders = {}, {}
+local petsChild, petsSummaryText
+
+local function CreateSideListPanel(parent, titleTextValue, icon,
+    scrollName, scrollTop)
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 424, -80)
+    panel:SetWidth(264)
+    panel:SetHeight(428)
+    ApplyPanelSkin(panel)
+
+    local titleBar = CreateFrame("Frame", nil, panel)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+    titleBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
+    titleBar:SetHeight(34)
+    titleBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    titleBar:SetBackdropColor(0.16, 0.11, 0.06, 1)
+    titleBar:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetWidth(24)
+    titleIcon:SetHeight(24)
+    titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    titleIcon:SetTexture(icon)
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = titleBar:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    title:SetPoint("CENTER", titleBar, "CENTER", 10, 0)
+    title:SetJustifyH("CENTER")
+    title:SetTextColor(1, 0.82, 0.25)
+    title:SetText(titleTextValue)
+
+    local summary = panel:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    summary:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -44)
+    summary:SetWidth(232)
+    summary:SetHeight(30)
+    summary:SetJustifyH("CENTER")
+    summary:SetJustifyV("TOP")
+    summary:SetTextColor(1, 0.82, 0.25)
+
+    local scroll = CreateFrame("ScrollFrame", scrollName, panel,
+        "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, scrollTop)
+    scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 12)
+    local child = CreateFrame("Frame", nil, scroll)
+    child:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+    child:SetWidth(224)
+    child:SetHeight(300)
+    scroll:SetScrollChild(child)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then bar:SetValue(bar:GetValue() - delta * 64) end
+    end)
+    return panel, child, summary
+end
+
+local function SkillRankTitle(maxRank, headerName)
+    if not headerName or
+        not (string.find(headerName, "Profession", 1, true) or
+            string.find(headerName, "Profiss", 1, true) or
+            string.find(headerName, "Secondary", 1, true) or
+            string.find(headerName, "Secund", 1, true)) then
+        return nil
+    end
+    if maxRank >= 450 then return "Grand Master" end
+    if maxRank >= 375 then return "Master" end
+    if maxRank >= 300 then return "Artisan" end
+    if maxRank >= 225 then return "Expert" end
+    if maxRank >= 150 then return "Journeyman" end
+    if maxRank >= 75 then return "Apprentice" end
+    return nil
+end
+
+local function GetSkillRow(index)
+    if skillRows[index] then return skillRows[index] end
+    local row = CreateFrame("Button", nil, skillsChild)
+    row:SetWidth(212)
+    row:SetHeight(36)
+    row.bg = row:CreateTexture(nil, "BACKGROUND")
+    row.bg:SetAllPoints(row)
+    row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.label = row:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    row.label:SetPoint("TOPLEFT", 8, -3)
+    row.label:SetWidth(138)
+    row.label:SetHeight(16)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+    row.value = row:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    row.value:SetPoint("TOPRIGHT", -6, -4)
+    row.value:SetWidth(58)
+    row.value:SetHeight(14)
+    row.value:SetJustifyH("RIGHT")
+    row.value:SetWordWrap(false)
+    row.detail = row:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    row.detail:SetPoint("TOPLEFT", 8, -19)
+    row.detail:SetWidth(196)
+    row.detail:SetHeight(12)
+    row.detail:SetJustifyH("LEFT")
+    row.detail:SetWordWrap(false)
+    row.detail:SetTextColor(0.78, 0.72, 0.58)
+    row.barBg = row:CreateTexture(nil, "ARTWORK")
+    row.barBg:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 8, 3)
+    row.barBg:SetWidth(196)
+    row.barBg:SetHeight(4)
+    row.barBg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.barBg:SetVertexColor(0.02, 0.02, 0.02, 1)
+    row.bar = row:CreateTexture(nil, "OVERLAY")
+    row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 8, 3)
+    row.bar:SetWidth(1)
+    row.bar:SetHeight(4)
+    row.bar:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row:SetScript("OnEnter", function(self)
+        self.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+        if self.tooltipTitle then
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText(self.tooltipTitle, 1, 0.82, 0.25)
+            if self.tooltipText and self.tooltipText ~= "" then
+                GameTooltip:AddLine(self.tooltipText, 1, 1, 1, true)
+            end
+            GameTooltip:Show()
+        end
+    end)
+    row:SetScript("OnLeave", function(self)
+        if GameTooltip:GetOwner() == self then
+            GameTooltip:Hide()
+        end
+        if RefreshSkills then RefreshSkills() end
+    end)
+    skillRows[index] = row
+    return row
+end
+
+RefreshSkills = function()
+    if not skillsChild then return end
+    if type(GetNumSkillLines) ~= "function" or
+        type(GetSkillLineInfo) ~= "function" then
+        if skillsSummaryText then
+            skillsSummaryText:SetText("Skills are not available " ..
+                "on this client.")
+        end
+        return
+    end
+    local okCount, numLines = pcall(GetNumSkillLines)
+    numLines = okCount and tonumber(numLines) or 0
+    if not numLines or numLines < 0 then numLines = 0 end
+    if numLines > 300 then numLines = 300 end
+
+    local y, index, total, maxed = -8, 0, 0, 0
+    local currentHeader = ""
+    for i = 1, numLines do
+        local ok, name, isHeader, isExpanded, rank, tempPoints,
+            modifier, maxRank, _, _, _, _, _, description =
+            pcall(GetSkillLineInfo, i)
+        if ok and name then
+            index = index + 1
+            local row = GetSkillRow(index)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", skillsChild, "TOPLEFT", 6, y)
+            row.tooltipTitle = nil
+            row.tooltipText = nil
+            if isHeader then
+                currentHeader = name
+                row:SetHeight(24)
+                row.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+                row.label:SetWidth(196)
+                row.label:SetText((isExpanded and "- " or "+ ") .. name)
+                row.label:SetTextColor(1, 0.82, 0.25)
+                row.value:SetText("")
+                row.detail:SetText("")
+                row.barBg:Hide()
+                row.bar:Hide()
+                local skillIndex, expanded = i, isExpanded
+                row:SetScript("OnClick", function()
+                    if expanded then
+                        if type(CollapseSkillHeader) == "function" then
+                            pcall(CollapseSkillHeader, skillIndex)
+                        end
+                    elseif type(ExpandSkillHeader) == "function" then
+                        pcall(ExpandSkillHeader, skillIndex)
+                    end
+                    RefreshSkills()
+                end)
+                y = y - 25
+            else
+                total = total + 1
+                rank = tonumber(rank) or 0
+                tempPoints = tonumber(tempPoints) or 0
+                modifier = tonumber(modifier) or 0
+                maxRank = tonumber(maxRank) or 0
+                local bonus = tempPoints + modifier
+                local effective = rank + bonus
+                local isMaxed = maxRank > 0 and effective >= maxRank
+                if isMaxed then maxed = maxed + 1 end
+
+                row:SetHeight(36)
+                row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+                row.label:SetWidth(138)
+                row.label:SetText(name)
+                row.label:SetTextColor(0.92, 0.85, 0.65)
+                if maxRank > 0 then
+                    row.value:SetText(effective .. " / " .. maxRank)
+                else
+                    row.value:SetText(tostring(effective))
+                end
+                if bonus > 0 then
+                    row.value:SetTextColor(0.2, 1, 0.2)
+                elseif bonus < 0 then
+                    row.value:SetTextColor(1, 0.25, 0.25)
+                elseif isMaxed then
+                    row.value:SetTextColor(1, 0.82, 0.25)
+                else
+                    row.value:SetTextColor(1, 1, 1)
+                end
+
+                local detail = SkillRankTitle(maxRank, currentHeader)
+                if isMaxed then
+                    detail = detail and (detail .. " - Maxed") or "Maxed"
+                elseif maxRank > 0 then
+                    local pct = math.floor(effective / maxRank * 100)
+                    detail = detail and (detail .. " - " .. pct .. "%")
+                        or (pct .. "%")
+                end
+                if bonus ~= 0 then
+                    local bonusText = (bonus > 0 and "+" or "") ..
+                        bonus .. " bonus"
+                    detail = detail and (detail .. " (" .. bonusText .. ")")
+                        or bonusText
+                end
+                row.detail:SetText(detail or "")
+
+                if maxRank > 0 then
+                    local fraction = effective / maxRank
+                    if fraction < 0 then fraction = 0 end
+                    if fraction > 1 then fraction = 1 end
+                    row.barBg:Show()
+                    row.bar:SetWidth(math.max(1, 196 * fraction))
+                    if isMaxed then
+                        row.bar:SetVertexColor(0.2, 0.85, 0.25, 1)
+                    else
+                        row.bar:SetVertexColor(0.85, 0.65, 0.2, 1)
+                    end
+                    row.bar:Show()
+                else
+                    row.barBg:Hide()
+                    row.bar:Hide()
+                end
+
+                row.tooltipTitle = name .. "  " .. effective ..
+                    (maxRank > 0 and (" / " .. maxRank) or "")
+                local tip = description or ""
+                if bonus ~= 0 then
+                    local breakdown = "Base " .. rank .. ", bonus " ..
+                        (bonus > 0 and "+" or "") .. bonus
+                    tip = tip ~= "" and (tip .. "\n" .. breakdown)
+                        or breakdown
+                end
+                row.tooltipText = tip
+                row:SetScript("OnClick", nil)
+                y = y - 37
+            end
+            row:Show()
+        end
+    end
+    for i = index + 1, #skillRows do skillRows[i]:Hide() end
+    skillsChild:SetHeight(math.max(340, -y + 10))
+    if skillsSummaryText then
+        if total == 0 then
+            skillsSummaryText:SetText("No skills learned yet.")
+        else
+            skillsSummaryText:SetText(total .. " skills - " ..
+                maxed .. " maxed")
+        end
+    end
+end
+
+local function CreateSkillsPanel(parent)
+    local panel, child, summary = CreateSideListPanel(parent,
+        "Skills", "Interface\\Icons\\Trade_Engineering",
+        "CharForeverSkillsScroll", -74)
+    skillsChild = child
+    skillsSummaryText = summary
+    return panel
+end
+
+local function GetPetHeader(index)
+    if petHeaders[index] then return petHeaders[index] end
+    local header = CreateFrame("Frame", nil, petsChild)
+    header:SetWidth(212)
+    header:SetHeight(24)
+    header.bg = header:CreateTexture(nil, "BACKGROUND")
+    header.bg:SetAllPoints(header)
+    header.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    header.label = header:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    header.label:SetPoint("LEFT", header, "LEFT", 8, 0)
+    header.label:SetWidth(196)
+    header.label:SetJustifyH("LEFT")
+    header.label:SetTextColor(1, 0.82, 0.25)
+    petHeaders[index] = header
+    return header
+end
+
+local function GetPetButton(index)
+    if petButtons[index] then return petButtons[index] end
+    local button = CreateFrame("Button", nil, petsChild)
+    button:SetWidth(50)
+    button:SetHeight(60)
+    button:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetWidth(34)
+    button.icon:SetHeight(34)
+    button.icon:SetPoint("TOP", button, "TOP", 0, -4)
+    button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    button.cooldown = CreateFrame("Cooldown", nil, button,
+        "CooldownFrameTemplate")
+    button.cooldown:SetAllPoints(button.icon)
+    button.tag = button:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalSmall")
+    button.tag:SetPoint("TOP", button.icon, "BOTTOM", 0, 10)
+    button.tag:SetTextColor(0.2, 1, 0.2)
+    button.tag:SetShadowColor(0, 0, 0, 1)
+    button.tag:SetShadowOffset(1, -1)
+    button.label = button:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalSmall")
+    button.label:SetPoint("BOTTOM", button, "BOTTOM", 0, 2)
+    button.label:SetWidth(48)
+    button.label:SetHeight(20)
+    button.label:SetJustifyH("CENTER")
+    button.label:SetJustifyV("TOP")
+    button.label:SetTextColor(0.92, 0.85, 0.65)
+    button:RegisterForDrag("LeftButton")
+    button:SetScript("OnClick", function(self)
+        if InCombatLockdown() then
+            Print("Pets cannot be summoned or dismissed in combat.")
+            return
+        end
+        if self.summoned then
+            if self.companionType == "MOUNT" and
+                type(IsFlying) == "function" and IsFlying() then
+                Print("Land before dismissing your mount.")
+                return
+            end
+            if type(DismissCompanion) == "function" then
+                pcall(DismissCompanion, self.companionType)
+            end
+        elseif type(CallCompanion) == "function" then
+            pcall(CallCompanion, self.companionType,
+                self.companionIndex)
+        end
+        if RefreshPets then RefreshPets() end
+    end)
+    button:SetScript("OnDragStart", function(self)
+        if type(PickupCompanion) == "function" then
+            pcall(PickupCompanion, self.companionType,
+                self.companionIndex)
+        end
+    end)
+    button:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(self.companionName or "Pet",
+            1, 0.82, 0.25)
+        GameTooltip:AddLine(self.companionType == "MOUNT" and
+            "Mount" or "Companion", 0.78, 0.72, 0.58)
+        GameTooltip:AddLine(self.summoned and
+            "Click to dismiss." or "Click to summon.", 1, 1, 1)
+        GameTooltip:AddLine("Drag to an action bar.", 0.78, 0.72, 0.58)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function(self)
+        GameTooltip:Hide()
+        if RefreshPets then RefreshPets() end
+    end)
+    petButtons[index] = button
+    return button
+end
+
+local function SummonRandomCompanion(kind)
+    if InCombatLockdown() then
+        Print("Pets cannot be summoned in combat.")
+        return
+    end
+    if kind == "MOUNT" and type(IsFlying) == "function" and
+        IsFlying() then
+        Print("Land before summoning another mount.")
+        return
+    end
+    if kind == "MOUNT" and type(IsIndoors) == "function" and
+        IsIndoors() then
+        Print("Mounts cannot be summoned indoors.")
+        return
+    end
+    if type(GetNumCompanions) ~= "function" or
+        type(GetCompanionInfo) ~= "function" or
+        type(CallCompanion) ~= "function" then
+        Print("Pets are not available on this client.")
+        return
+    end
+    local okCount, count = pcall(GetNumCompanions, kind)
+    count = okCount and tonumber(count) or 0
+    local candidates = {}
+    for i = 1, count or 0 do
+        local ok, _, _, _, _, summoned =
+            pcall(GetCompanionInfo, kind, i)
+        if ok and not summoned then
+            candidates[#candidates + 1] = i
+        end
+    end
+    if #candidates == 0 then
+        Print(kind == "MOUNT" and "No mounts learned yet." or
+            "No companions learned yet.")
+        return
+    end
+    pcall(CallCompanion, kind,
+        candidates[math.random(1, #candidates)])
+    if RefreshPets then RefreshPets() end
+end
+
+RefreshPets = function()
+    if not petsChild then return end
+    local counts = { CRITTER = 0, MOUNT = 0 }
+    if type(GetNumCompanions) == "function" then
+        for kind in pairs(counts) do
+            local ok, count = pcall(GetNumCompanions, kind)
+            counts[kind] = ok and tonumber(count) or 0
+        end
+    end
+
+    if petsSummaryText then
+        local summary = counts.CRITTER .. " companions - " ..
+            counts.MOUNT .. " mounts"
+        if UnitExists and UnitExists("pet") and UnitName("pet") then
+            local family = UnitCreatureFamily and
+                UnitCreatureFamily("pet")
+            summary = summary .. "\nActive pet: " .. UnitName("pet") ..
+                (family and (" (" .. family .. ")") or "") ..
+                " - Level " .. (UnitLevel("pet") or "?")
+            if type(GetPetHappiness) == "function" then
+                local happiness = GetPetHappiness()
+                local happinessText = happiness == 3 and "Happy" or
+                    happiness == 2 and "Content" or
+                    happiness == 1 and "Unhappy" or nil
+                if happinessText then
+                    summary = summary .. " - " .. happinessText
+                end
+            end
+        else
+            summary = summary .. "\nClick to summon, drag to a bar."
+        end
+        petsSummaryText:SetText(summary)
+    end
+
+    local sections = {
+        { kind = "CRITTER", title = "Companions",
+            empty = "No companions learned yet.",
+            fallback = "Interface\\Icons\\INV_Box_PetCarrier_01" },
+        { kind = "MOUNT", title = "Mounts",
+            empty = "No mounts learned yet.",
+            fallback = "Interface\\Icons\\Ability_Mount_RidingHorse" },
+    }
+    local y, buttonIndex, headerIndex = -8, 0, 0
+    for _, section in ipairs(sections) do
+        headerIndex = headerIndex + 1
+        local header = GetPetHeader(headerIndex)
+        header:ClearAllPoints()
+        header:SetPoint("TOPLEFT", petsChild, "TOPLEFT", 6, y)
+        header.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+        header.label:SetTextColor(1, 0.82, 0.25)
+        header.label:SetText(section.title .. " (" ..
+            counts[section.kind] .. ")")
+        header:Show()
+        y = y - 28
+
+        local entries = {}
+        if type(GetCompanionInfo) == "function" then
+            for i = 1, counts[section.kind] do
+                local ok, _, name, _, icon, summoned =
+                    pcall(GetCompanionInfo, section.kind, i)
+                if ok and name then
+                    entries[#entries + 1] = {
+                        index = i, name = name, icon = icon,
+                        summoned = summoned and true or false,
+                    }
+                end
+            end
+        end
+        table.sort(entries, function(a, b)
+            if a.summoned ~= b.summoned then return a.summoned end
+            return string.lower(a.name) < string.lower(b.name)
+        end)
+
+        if #entries == 0 then
+            headerIndex = headerIndex + 1
+            local empty = GetPetHeader(headerIndex)
+            empty:ClearAllPoints()
+            empty:SetPoint("TOPLEFT", petsChild, "TOPLEFT", 6, y)
+            empty.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+            empty.label:SetTextColor(0.78, 0.72, 0.58)
+            empty.label:SetText(section.empty)
+            empty:Show()
+            y = y - 28
+        else
+            for position, entry in ipairs(entries) do
+                buttonIndex = buttonIndex + 1
+                local button = GetPetButton(buttonIndex)
+                local column = (position - 1) % 4
+                local row = math.floor((position - 1) / 4)
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", petsChild, "TOPLEFT",
+                    6 + column * 54, y - row * 64)
+                button.companionType = section.kind
+                button.companionIndex = entry.index
+                button.companionName = entry.name
+                button.summoned = entry.summoned
+                button.icon:SetTexture(entry.icon or section.fallback)
+                button.label:SetText(entry.name)
+                button.label:SetFontObject("GameFontNormalSmall")
+                local fontFile, _, fontFlags = button.label:GetFont()
+                if fontFile then
+                    button.label:SetFont(fontFile,
+                        #entry.name > 18 and 8 or 9, fontFlags)
+                end
+                if entry.summoned then
+                    button:SetBackdropBorderColor(0.2, 1, 0.2, 1)
+                    button:SetBackdropColor(0.07, 0.16, 0.07, 1)
+                    button.tag:SetText("Active")
+                else
+                    button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+                    button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+                    button.tag:SetText("")
+                end
+                if button.cooldown then
+                    local start, duration = 0, 0
+                    if type(GetCompanionCooldown) == "function" then
+                        local ok, cooldownStart, cooldownDuration =
+                            pcall(GetCompanionCooldown, section.kind,
+                                entry.index)
+                        if ok then
+                            start = tonumber(cooldownStart) or 0
+                            duration = tonumber(cooldownDuration) or 0
+                        end
+                    end
+                    button.cooldown:SetCooldown(start, duration)
+                end
+                button:Show()
+            end
+            y = y - math.ceil(#entries / 4) * 64 - 6
+        end
+    end
+    for i = buttonIndex + 1, #petButtons do petButtons[i]:Hide() end
+    for i = headerIndex + 1, #petHeaders do petHeaders[i]:Hide() end
+    petsChild:SetHeight(math.max(300, -y + 10))
+end
+
+local function CreatePetsPanel(parent)
+    local panel, child, summary = CreateSideListPanel(parent,
+        "Pets", "Interface\\Icons\\INV_Box_PetCarrier_01",
+        "CharForeverPetsScroll", -112)
+    petsChild = child
+    petsSummaryText = summary
+    CreateSetButton(panel, "Random Pet", 12, -82, 116, function()
+        SummonRandomCompanion("CRITTER")
+    end)
+    CreateSetButton(panel, "Random Mount", 136, -82, 116, function()
+        SummonRandomCompanion("MOUNT")
+    end)
+    return panel
+end
+
+
 local MEDIA = "Interface\\AddOns\\CharForever\\media\\"
 
 local function CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
@@ -4053,9 +4659,9 @@ end
 
 local function CreateTabButton(parent, key, icon, x, tooltip)
     local button = CreateFrame("Button", nil, parent)
-    button:SetWidth(34)
-    button:SetHeight(34)
-    button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", x, -38)
+    button:SetWidth(28)
+    button:SetHeight(28)
+    button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", x, -36)
     button:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -4264,15 +4870,19 @@ local function CreateMainFrame()
 
     -- Right: tabs + panels.
     CreateTabButton(frame, "character",
-        "Interface\\Icons\\INV_Misc_Head_Human_01", -240, "Character")
+        "Interface\\Icons\\INV_Misc_Head_Human_01", -254, "Character")
     CreateTabButton(frame, "sets",
-        "Interface\\Icons\\INV_Chest_Chain_04", -200, "Equipment Sets")
+        "Interface\\Icons\\INV_Chest_Chain_04", -222, "Equipment Sets")
     CreateTabButton(frame, "titles",
-        "Interface\\Icons\\INV_Misc_Book_09", -160, "Titles")
+        "Interface\\Icons\\INV_Misc_Book_09", -190, "Titles")
+    CreateTabButton(frame, "skills",
+        "Interface\\Icons\\Trade_Engineering", -158, "Skills")
+    CreateTabButton(frame, "pets",
+        "Interface\\Icons\\INV_Box_PetCarrier_01", -126, "Pets")
     CreateTabButton(frame, "reputation",
-        "Interface\\Icons\\INV_Misc_Note_01", -120, "Reputation")
+        "Interface\\Icons\\INV_Misc_Note_01", -94, "Reputation")
     CreateTabButton(frame, "currency",
-        "Interface\\Icons\\INV_Misc_Coin_01", -80, "Currency")
+        "Interface\\Icons\\INV_Misc_Coin_01", -62, "Currency")
 
     local statsPanel
     statsPanel, statsScroll, statsChild =
@@ -4290,6 +4900,8 @@ local function CreateMainFrame()
     panels.currency = currencyPanel
     panels.sets = CreateSetsPanel(frame)
     panels.titles = CreateTitlesPanel(frame)
+    panels.skills = CreateSkillsPanel(frame)
+    panels.pets = CreatePetsPanel(frame)
     ApplySidePanel(GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
@@ -4363,6 +4975,20 @@ pcall(eventFrame.RegisterEvent, eventFrame,
     "WEAR_EQUIPMENT_SET")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "KNOWN_TITLES_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "SKILL_LINES_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "CHAT_MSG_SKILL")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "COMPANION_LEARNED")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "COMPANION_UNLEARNED")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "COMPANION_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "PET_UI_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_PET")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_NAME_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame,
@@ -4455,6 +5081,10 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
                     ToggleCharForever("reputation")
                 elseif tab == "TokenFrame" then
                     ToggleCharForever("currency")
+                elseif tab == "SkillFrame" then
+                    ToggleCharForever("skills")
+                elseif tab == "PetPaperDollFrame" then
+                    ToggleCharForever("pets")
                 else
                     originalToggleCharacter(tab)
                 end
@@ -4504,6 +5134,11 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         ToggleCharForever("sets")
     elseif msg == "titles" or msg == "title" then
         ToggleCharForever("titles")
+    elseif msg == "skills" or msg == "skill" then
+        ToggleCharForever("skills")
+    elseif msg == "pets" or msg == "pet" or
+        msg == "mounts" or msg == "companions" then
+        ToggleCharForever("pets")
     elseif msg == "reset" then
         local db = GetDB()
         db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
@@ -4530,7 +5165,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         Print("Version " .. VERSION)
     else
         Print("Commands: /charforever, reputation, currency, " ..
-            "sets, titles, default, reset, " ..
+            "sets, titles, skills, pets, default, reset, " ..
             "scale <0.5-1.5>, version")
     end
 end
