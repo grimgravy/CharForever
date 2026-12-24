@@ -1,9 +1,9 @@
--- CharForever 1.3.26
+-- CharForever 1.3.27
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.26"
+local VERSION = "1.3.27"
 local ADDON = "CharForever"
 
 local frame
@@ -1475,9 +1475,10 @@ local function BuildStats()
         ["Resistances|Shadow"] = "Reduces Shadow damage taken.",
         ["Resistances|Arcane"] = "Reduces Arcane damage taken.",
     }
-    local function Row(section, label, value, tip, color)
+    local function Row(section, label, value, tip, color, icon)
         table.insert(section.rows, {
             label = label, value = tostring(value), color = color,
+            icon = icon,
             tip = tip or STAT_TIPS[section.title .. "|" .. label],
         })
     end
@@ -1752,11 +1753,20 @@ local function BuildStats()
 
     local resist = Section("Resistances")
     local resistNames = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
+    local resistIcons = {
+        "Interface\\Icons\\Spell_Holy_SealOfProtection",
+        "Interface\\Icons\\Spell_Fire_FlameBolt",
+        "Interface\\Icons\\Spell_Nature_Lightning",
+        "Interface\\Icons\\Spell_Frost_FrostBolt02",
+        "Interface\\Icons\\Spell_Shadow_ShadowBolt",
+        "Interface\\Icons\\Spell_Arcane_Blast",
+    }
     for school = 1, 6 do
         local _, effective = Call(UnitResistance, "player", school)
         Row(resist, resistNames[school], Num(effective),
             string.format("Reduces %s damage taken. %d resistance",
-                resistNames[school], effective or 0))
+                resistNames[school], effective or 0),
+            nil, resistIcons[school])
     end
     return sections
 end
@@ -1772,6 +1782,12 @@ local function GetStatRow(index)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints(row)
     row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetWidth(16)
+    row.icon:SetHeight(16)
+    row.icon:SetPoint("LEFT", 6, 0)
+    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.icon:Hide()
     row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.label:SetPoint("LEFT", 8, 0)
     row.label:SetWidth(104)
@@ -1806,6 +1822,9 @@ RefreshStats = function()
         header:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 6, y)
         header:SetHeight(24)
         header.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+        header.icon:Hide()
+        header.label:ClearAllPoints()
+        header.label:SetPoint("LEFT", 8, 0)
         header.label:SetText(section.title)
         header.label:SetTextColor(1, 0.82, 0.25)
         header.value:SetText("")
@@ -1828,6 +1847,16 @@ RefreshStats = function()
                 row:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 6, y)
                 row:SetHeight(20)
                 row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+                if data.icon then
+                    row.icon:SetTexture(data.icon)
+                    row.icon:Show()
+                    row.label:ClearAllPoints()
+                    row.label:SetPoint("LEFT", 26, 0)
+                else
+                    row.icon:Hide()
+                    row.label:ClearAllPoints()
+                    row.label:SetPoint("LEFT", 8, 0)
+                end
                 row.label:SetText(data.label)
                 row.label:SetTextColor(0.92, 0.85, 0.65)
                 row.value:SetText(data.value)
