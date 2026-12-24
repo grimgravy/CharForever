@@ -1,9 +1,9 @@
--- CharForever 1.3.24
+-- CharForever 1.3.25
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.24"
+local VERSION = "1.3.25"
 local ADDON = "CharForever"
 
 local frame
@@ -1481,7 +1481,18 @@ local function BuildStats()
             tip = tip or STAT_TIPS[section.title .. "|" .. label],
         })
     end
-    local function BonusColor(base, effective)
+    -- Blizzard colors Base Stats from the buff/debuff amounts
+    -- UnitStat/UnitArmor return (posBuff/negBuff), not from
+    -- effective vs base: on 3.3.5 the base return already
+    -- includes gear (and can equal effective) while posBuff
+    -- still reports the boost, which is why Stamina/Intellect
+    -- showed green on the default sheet but white here.
+    -- Fall back to effective vs base when there is no buff
+    -- amount (e.g. Tree Form armor), so Armor stays green.
+    local function BonusColor(base, effective, posBuff, negBuff)
+        local net = (posBuff or 0) + (negBuff or 0)
+        if net > 0 then return { 0.2, 1, 0.2 } end
+        if net < 0 then return { 1, 0.2, 0.2 } end
         if base and effective then
             if effective > base then return { 0.2, 1, 0.2 } end
             if effective < base then return { 1, 0.2, 0.2 } end
@@ -1524,9 +1535,10 @@ local function BuildStats()
     local primaryValues = {}
     local primaryColors = {}
     for i = 1, 5 do
-        local base, effective = Call(UnitStat, "player", i)
+        local base, effective, posBuff, negBuff =
+            Call(UnitStat, "player", i)
         primaryValues[i] = effective
-        primaryColors[i] = BonusColor(base, effective)
+        primaryColors[i] = BonusColor(base, effective, posBuff, negBuff)
     end
     local function PrimaryTip(i)
         local effective = primaryValues[i]
@@ -1586,9 +1598,10 @@ local function BuildStats()
         Row(primary, names[i], Num(primaryValues[i]), PrimaryTip(i),
             primaryColors[i])
     end
-    local armorBase, armorEffective = Call(UnitArmor, "player")
+    local armorBase, armorEffective, _, armorPos, armorNeg =
+        Call(UnitArmor, "player")
     Row(primary, "Armor", Num(armorEffective), armorTip,
-        BonusColor(armorBase, armorEffective))
+        BonusColor(armorBase, armorEffective, armorPos, armorNeg))
 
     local melee = Section("Melee")
     local lowDmg, hiDmg, offLow, offHi = Call(UnitDamage, "player")
