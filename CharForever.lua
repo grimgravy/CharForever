@@ -1,10 +1,10 @@
--- CharForever 1.4.2
+-- CharForever 1.4.3
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.2"
+local VERSION = "1.4.3"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -19,6 +19,7 @@ local frame
 local model
 local titleText, classText, versionText
 local equipButtons = {}
+local secureTrinketButtons = {}
 local hoveredEquipButton
 local altBagButton, altBagOwner, altBagHideAt
 local altFlyout, altFlyoutButtons, altFlyoutOwner
@@ -42,7 +43,6 @@ local draggingModel = false
 local lastCursorX = 0
 local originalToggleCharacter
 local pendingShowTab
-local pendingHide = false
 local dollFrame, swapMenu, swapCatcher, swapTitle, swapEmpty
 local swapRows, swapScroll, swapChild
 local swapSlot
@@ -58,7 +58,6 @@ local titlesChild, titlesEmptyText, currentTitleText
 local titleRows = {}
 local expandButton, expandText
 local modelButtonRow
-local pendingSidePanelOpen
 
 function F.Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd140CharForever:|r " .. msg)
@@ -181,6 +180,37 @@ function F.RestorePosition()
         frame:SetPoint("CENTER", UIParent, "CENTER", -80, 0)
     end
     frame:SetScale(db.scale or 1)
+end
+
+-- The secure trinket buttons are NOT children of the main
+-- window: they are separate always-shown overlays anchored
+-- over the trinket slots (see CreateEquipButton). That
+-- keeps the main window itself plain, so it can be shown,
+-- hidden, moved and resized during combat like the default
+-- sheet. The overlays only fade with the window (SetAlpha
+-- is allowed in combat); mouse/hit-rect toggles are
+-- protected on secure frames, so those are only applied
+-- out of combat and re-synced on PLAYER_REGEN_ENABLED.
+-- Tradeoff, same as BagForever: opening the sheet in
+-- combat after closing it out of combat leaves the trinket
+-- overlays mouse-disabled until combat ends (the plain
+-- slot underneath still shows its tooltip; right-click
+-- trinket use waits), and closing it in combat leaves the
+-- two invisible 38x38 overlays mouse-enabled until combat
+-- ends.
+function F.SyncSecureTrinkets()
+    local open = frame and frame:IsShown()
+    for _, button in pairs(secureTrinketButtons) do
+        button:SetAlpha(open and 1 or 0)
+        if not InCombatLockdown() then
+            button:EnableMouse(open and true or false)
+            if open then
+                button:SetHitRectInsets(0, 0, 0, 0)
+            else
+                button:SetHitRectInsets(1000, 1000, 1000, 1000)
+            end
+        end
+    end
 end
 
 -- Equipment ------------------------------------------------
@@ -599,6 +629,9 @@ function F.CreateSwapArrow(parent, slot, x, y, side)
     swapArrows[slot] = arrow
     if equipButtons[slot] then
         equipButtons[slot].swapSide = side
+        if equipButtons[slot].secureOverlay then
+            equipButtons[slot].secureOverlay.swapSide = side
+        end
     end
     local text = arrow:CreateFontString(nil, "OVERLAY",
         "GameFontNormalSmall")
@@ -1135,27 +1168,19 @@ function F.ShowAltFlyout(owner)
 end
 
 function F.CreateEquipButton(parent, slot, x, y)
-    -- Trinket slots are secure action buttons: right-click
-    -- uses the equipped trinket through the secure handler
+    -- Every slot is a plain button. Trinket slots also get
+    -- a secure action button overlay (created below, parent
+    -- UIParent, anchored over this slot): right-click uses
+    -- the equipped trinket through the secure handler
     -- (type2="item" + slot attribute, no bag, so the secure
     -- code calls UseInventoryItem(slot)), which works in
     -- combat and never triggers a blocked-action error.
-    -- Every other slot is a plain button and right-click
-    -- does nothing. Because the window then contains secure
-    -- buttons, showing/hiding/moving it is deferred while
-    -- in combat (see ToggleCharForever).
+    -- Keeping the secure buttons out of the main window is
+    -- what lets the sheet open/close during combat: a
+    -- window containing secure children cannot be shown or
+    -- hidden by addon code in combat, a plain one can.
     local isTrinket = (slot == 13 or slot == 14)
-    local button
-    if isTrinket then
-        button = CreateFrame("Button",
-            "CharForeverTrinketSlot" .. slot, parent,
-            "SecureActionButtonTemplate")
-        button:SetAttribute("type1", nil)
-        button:SetAttribute("type2", "item")
-        button:SetAttribute("slot", slot)
-    else
-        button = CreateFrame("Button", nil, parent)
-    end
+    local button = CreateFrame("Button", nil, parent)
     button.slot = slot
     button:SetWidth(38)
     button:SetHeight(38)
@@ -1215,27 +1240,20 @@ function F.CreateEquipButton(parent, slot, x, y)
         end
         F.EquipClick(self, mouseButton)
     end
-    if isTrinket then
-        -- Do not override OnClick: it belongs to the secure
-        -- template (right-click trinket use). Left-click
-        -- handling runs in PreClick.
-        button:SetScript("PreClick", EquipButtonClick)
-    else
-        button:SetScript("OnClick", EquipButtonClick)
-    end
-    button:SetScript("OnDragStart", function(self)
+    button:SetScript("OnClick", EquipButtonClick)
+    local function EquipDragStart(self)
         if not InCombatLockdown() and not IsAltKeyDown() then
             PickupInventoryItem(self.slot)
         end
-    end)
-    button:SetScript("OnReceiveDrag", function(self)
+    end
+    local function EquipReceiveDrag(self)
         if InCombatLockdown() then
             F.Print("You cannot change equipment in combat.")
         else
             PickupInventoryItem(self.slot)
         end
-    end)
-    button:SetScript("OnEnter", function(self)
+    end
+    local function EquipEnter(self)
         hoveredEquipButton = self
         F.SetSwapArrowsHighlighted(IsAltKeyDown() or IsShiftKeyDown())
         local equipped = GetInventoryItemTexture("player", self.slot)
@@ -1339,16 +1357,16 @@ function F.CreateEquipButton(parent, slot, x, y)
         elseif ShoppingTooltip1 then
             ShoppingTooltip1:Hide()
         end
-    end)
-    button:SetScript("OnUpdate", function(self)
+    end
+    local function EquipUpdate(self)
         if hoveredEquipButton == self and IsAltKeyDown() and
             not (altFlyout and altFlyout:IsShown() and
                 altFlyoutOwner == self) then
             local onEnter = self:GetScript("OnEnter")
             if onEnter then onEnter(self) end
         end
-    end)
-    button:SetScript("OnLeave", function(self)
+    end
+    local function EquipLeave(self)
         if hoveredEquipButton == self then hoveredEquipButton = nil end
         F.SetSwapArrowsHighlighted(false)
         if (altBagButton and altBagButton:IsShown() and
@@ -1362,8 +1380,53 @@ function F.CreateEquipButton(parent, slot, x, y)
             if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
             GameTooltip:Hide()
         end
-    end)
+    end
+    button:SetScript("OnDragStart", EquipDragStart)
+    button:SetScript("OnReceiveDrag", EquipReceiveDrag)
+    button:SetScript("OnEnter", EquipEnter)
+    button:SetScript("OnUpdate", EquipUpdate)
+    button:SetScript("OnLeave", EquipLeave)
     equipButtons[slot] = button
+    if isTrinket then
+        -- Secure overlay, parented to UIParent (not the
+        -- window) and anchored over the plain slot, so it
+        -- follows the window when it moves/scales but never
+        -- makes the window itself protected. It is created
+        -- once, out of combat (the frame is built eagerly
+        -- on login), always shown, and only faded in/out
+        -- with the sheet via F.SyncSecureTrinkets.
+        local overlay = CreateFrame("Button",
+            "CharForeverTrinketSlot" .. slot, UIParent,
+            "SecureActionButtonTemplate")
+        overlay:SetAttribute("type1", nil)
+        overlay:SetAttribute("type2", "item")
+        overlay:SetAttribute("slot", slot)
+        overlay.slot = slot
+        overlay:SetAllPoints(button)
+        overlay:SetFrameStrata("MEDIUM")
+        overlay:SetFrameLevel(500)
+        overlay:RegisterForClicks("LeftButtonUp",
+            "RightButtonUp")
+        overlay:RegisterForDrag("LeftButton")
+        local overlayHighlight = overlay:CreateTexture(nil,
+            "HIGHLIGHT")
+        overlayHighlight:SetAllPoints(overlay)
+        overlayHighlight:SetTexture(
+            "Interface\\Buttons\\ButtonHilight-Square")
+        overlayHighlight:SetBlendMode("ADD")
+        -- Do not override OnClick: it belongs to the secure
+        -- template (right-click trinket use). Left-click
+        -- handling runs in PreClick, hover/drag share the
+        -- plain slot handlers.
+        overlay:SetScript("PreClick", EquipButtonClick)
+        overlay:SetScript("OnDragStart", EquipDragStart)
+        overlay:SetScript("OnReceiveDrag", EquipReceiveDrag)
+        overlay:SetScript("OnEnter", EquipEnter)
+        overlay:SetScript("OnUpdate", EquipUpdate)
+        overlay:SetScript("OnLeave", EquipLeave)
+        button.secureOverlay = overlay
+        secureTrinketButtons[slot] = overlay
+    end
     return button
 end
 
@@ -2806,11 +2869,10 @@ function F.SelectTab(tab, keepSidePanel)
     currentTab = tab
     F.GetDB().tab = tab
     if not keepSidePanel and not F.GetDB().sidePanelOpen then
-        -- Explicitly opening a tab expands the side panel;
-        -- in combat the resize is queued (secure children).
-        if InCombatLockdown() then
-            pendingSidePanelOpen = true
-        elseif F.ApplySidePanel then
+        -- Explicitly opening a tab expands the side panel.
+        -- The window is plain (secure trinkets are separate
+        -- overlays), so resizing works in combat too.
+        if F.ApplySidePanel then
             F.ApplySidePanel(true)
         end
     end
@@ -2877,29 +2939,8 @@ F.ApplySidePanel = function(open)
 end
 
 function F.ToggleSidePanel()
-    local target
-    if pendingSidePanelOpen ~= nil then
-        target = not pendingSidePanelOpen
-    else
-        target = not F.GetDB().sidePanelOpen
-    end
-    if InCombatLockdown() then
-        -- Resizing a window with secure trinket buttons is
-        -- protected in combat, so queue it like open/close.
-        if target == F.GetDB().sidePanelOpen then
-            pendingSidePanelOpen = nil
-            F.Print("CharForever side panel will stay " ..
-                (target and "open." or "closed."))
-        else
-            pendingSidePanelOpen = target
-            F.Print("CharForever side panel will " ..
-                (target and "expand" or "collapse") ..
-                " when combat ends.")
-        end
-        return
-    end
-    pendingSidePanelOpen = nil
-    F.ApplySidePanel(target)
+    -- Plain window: resize works in combat too.
+    F.ApplySidePanel(not F.GetDB().sidePanelOpen)
 end
 
 local scrollCounter = 0
@@ -4689,23 +4730,11 @@ function F.CreateTabButton(parent, key, icon, x, tooltip)
     return button
 end
 
--- The window contains secure trinket buttons, so it cannot
--- be shown, hidden or moved by addon code during combat.
--- Requests made in combat are queued and applied on
--- PLAYER_REGEN_ENABLED.
+-- The window itself is plain (the secure trinket buttons
+-- are separate overlays), so opening/closing works during
+-- combat like the default character sheet.
 function F.HideCharForever()
     if not frame then return end
-    if InCombatLockdown() then
-        if pendingHide then
-            pendingHide = false
-            F.Print("CharForever will stay open.")
-        else
-            pendingHide = true
-            F.Print("CharForever will close when combat ends.")
-        end
-        return
-    end
-    pendingHide = false
     frame:Hide()
 end
 
@@ -4719,13 +4748,11 @@ function F.CreateMainFrame()
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function(self)
-        if not InCombatLockdown() then self:StartMoving() end
+        self:StartMoving()
     end)
     frame:SetScript("OnDragStop", function(self)
-        if not InCombatLockdown() then
-            self:StopMovingOrSizing()
-            F.SavePosition()
-        end
+        self:StopMovingOrSizing()
+        F.SavePosition()
     end)
     F.ApplyWindowSkin(frame)
     frame:Hide()
@@ -4908,37 +4935,40 @@ function F.CreateMainFrame()
     F.ApplySidePanel(F.GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
-        pendingHide = false
+        F.SyncSecureTrinkets()
         F.CloseSwapMenu()
         F.HideAltBagButton(true)
     end)
     frame:SetScript("OnShow", function()
+        F.SyncSecureTrinkets()
         SetPortraitTexture(frame.portrait, "player")
         F.RefreshModel()
         F.SelectTab(F.GetDB().tab or "character", true)
     end)
+    F.RestorePosition()
+    F.SyncSecureTrinkets()
 end
 
 function F.ToggleCharForever(tab)
-    if InCombatLockdown() then
-        if frame and frame:IsShown() and
-            (not tab or tab == currentTab) then
-            F.HideCharForever()
-        elseif frame and frame:IsShown() then
-            -- Already open: switching tabs only shows/hides
-            -- plain panels, which is allowed in combat.
-            if tab then F.SelectTab(tab) end
-        elseif pendingShowTab ~= nil then
-            pendingShowTab = nil
-            F.Print("CharForever will stay closed.")
-        else
-            pendingShowTab = tab or ""
-            F.Print("CharForever will open when combat ends.")
+    if not frame then
+        if InCombatLockdown() then
+            -- Only reachable if the sheet was never built
+            -- before combat (the secure trinket overlays
+            -- cannot be created/set up in combat). The frame
+            -- is built eagerly on login, so this is just a
+            -- fallback: queue the open for combat end.
+            if pendingShowTab ~= nil then
+                pendingShowTab = nil
+                F.Print("CharForever will stay closed.")
+            else
+                pendingShowTab = tab or ""
+                F.Print("CharForever will open when combat ends.")
+            end
+            return
         end
-        return
+        F.CreateMainFrame()
     end
     pendingShowTab = nil
-    if not frame then F.CreateMainFrame() end
     if frame:IsShown() and (not tab or tab == currentTab) then
         F.HideCharForever()
     else
@@ -5040,14 +5070,10 @@ end
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "PLAYER_REGEN_ENABLED" then
-        if pendingSidePanelOpen ~= nil and frame then
-            local open = pendingSidePanelOpen
-            pendingSidePanelOpen = nil
-            F.ApplySidePanel(open)
-        end
-        if pendingHide then
-            F.HideCharForever()
-        elseif pendingShowTab ~= nil then
+        -- Re-apply the secure overlays' mouse/hit-rect state
+        -- now that protected toggles are allowed again.
+        F.SyncSecureTrinkets()
+        if pendingShowTab ~= nil then
             local tab = pendingShowTab
             pendingShowTab = nil
             F.ToggleCharForever(tab ~= "" and tab or nil)
@@ -5093,7 +5119,17 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
                 end
             end
         end
+        -- Build the sheet (and its secure trinket overlays)
+        -- now, out of combat, so it can open in combat later.
+        if not frame and not InCombatLockdown() then
+            F.CreateMainFrame()
+        end
         return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        if not frame and not InCombatLockdown() then
+            F.CreateMainFrame()
+        end
     end
     if event == "PLAYER_PORTRAIT_UPDATE" and frame and frame.portrait then
         SetPortraitTexture(frame.portrait, "player")
@@ -5147,8 +5183,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
         db.scale = 1
         db.sidePanelOpen = true
-        pendingSidePanelOpen = nil
-        if frame and not InCombatLockdown() then
+        if frame then
             F.RestorePosition()
             F.ApplySidePanel(true)
         end
@@ -5157,7 +5192,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         local value = tonumber(string.sub(msg, 7))
         if value and value >= 0.5 and value <= 1.5 then
             F.GetDB().scale = value
-            if frame and not InCombatLockdown() then
+            if frame then
                 frame:SetScale(value)
             end
             F.Print("Scale set to " .. value .. ".")

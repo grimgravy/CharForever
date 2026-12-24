@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.2
+Version: 1.4.3
 
 ## Install
 
@@ -69,10 +69,15 @@ Version: 1.4.2
   icon beside the tooltip, or swap it with the slot arrows /
   Alt+click (equips the best bag alternative). Drag items on/off slots, Shift-click to link,
   Ctrl-click for the dressing room. Equipment changes are
-  blocked in combat with a chat message. Because the trinket
-  buttons are secure, opening/closing/moving the window
-  during combat is queued until combat ends (pressing C
-  again cancels a queued open).
+  blocked in combat with a chat message. The secure trinket
+  buttons are separate overlays anchored over the trinket
+  slots (not children of the window), so the sheet itself
+  opens, closes, moves and resizes during combat like the
+  default character window. One tradeoff: if you open it
+  in combat after closing it out of combat, right-click
+  trinket use waits until combat ends (the slot tooltip
+  still works); closing it in combat leaves the two
+  invisible trinket overlays clickable until combat ends.
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
   armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
@@ -130,8 +135,8 @@ Version: 1.4.2
   and widens the window, **<** collapses it to just the
   paperdoll and model. The open/closed state is remembered
   in SavedVariables (open by default); opening a tab with a
-  slash command expands it again. In combat the resize is
-  queued until combat ends, like opening/closing.
+  slash command expands it again. Resizing works in combat
+  too, like opening/closing.
 - Draggable window, position and scale saved per account,
   Esc closes it.
 
@@ -164,6 +169,13 @@ Version: 1.4.2
   flyout and "Place In Bags" bag icon, and Alt+click still
   equips the best bag alternative, but Alt no longer shows
   the comparison tooltip.
+- 1.4.3: the character panel opens during combat. The secure
+  trinket buttons moved out of the window into separate
+  always-shown overlays anchored over the trinket slots and
+  faded with the sheet, so showing/hiding/moving/resizing
+  the plain window is no longer blocked in combat (the sheet
+  is built eagerly on login so the overlays exist before
+  combat starts).
 
 Hold Alt while hovering an equipped slot to highlight the swap
 arrows, show the clickable swap flyout and the "Place In Bags"
