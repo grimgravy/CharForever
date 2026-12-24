@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.0
+Version: 1.4.1
 
 ## Install
 
@@ -154,6 +154,9 @@ Version: 1.4.0
   not replaced; they still open normally.
 - Average item level is the mean of equipped items (shirt
   excluded), not a gear score.
+- 1.4.1 fixes a Lua error ("main function has more than 200
+  local variables") by keeping all addon functions in one
+  table instead of as individual locals; no behavior change.
 
 Hold Alt while hovering an equipped slot to highlight the swap
 arrows, compare and show the "Place In Bags" bag icon (Shift

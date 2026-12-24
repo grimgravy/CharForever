@@ -1,11 +1,19 @@
--- CharForever 1.4.0
+-- CharForever 1.4.1
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.0"
+local VERSION = "1.4.1"
 local ADDON = "CharForever"
+
+-- All addon functions live in this one table instead of as
+-- individual locals: Lua allows at most 200 local variables
+-- in the main chunk, and 105+ local functions plus the state
+-- locals below exceeded that ("main function has more than
+-- 200 local variables"). F.Name lookups happen at call time,
+-- so forward references work without declarations.
+local F = {}
 
 local frame
 local model
@@ -41,29 +49,22 @@ local swapSlot
 local swapArrows = {}
 local hoveredSwapArrow
 local shiftArrowsHighlighted = false
-local RefreshSets
-local RefreshModel
 local selectedSetIndex
 local selectedBlizzardSetIndex
 local setIconButtons = {}
 local setsChild, setsEmptyText, selectedSetText
 local equipmentManagerCheck
-local RefreshTitles
-local RefreshSkills
-local RefreshPets
-local ShowSetIconPicker
 local titlesChild, titlesEmptyText, currentTitleText
 local titleRows = {}
 local expandButton, expandText
 local modelButtonRow
-local ApplySidePanel
 local pendingSidePanelOpen
 
-local function Print(msg)
+function F.Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd140CharForever:|r " .. msg)
 end
 
-local function GetDB()
+function F.GetDB()
     if not CharForeverDB then
         CharForeverDB = {}
     end
@@ -78,18 +79,18 @@ local function GetDB()
     return db
 end
 
-local function Round(value, digits)
+function F.Round(value, digits)
     local mult = 10 ^ (digits or 0)
     return math.floor(value * mult + 0.5) / mult
 end
 
-local function Num(value)
+function F.Num(value)
     if value == nil then return "-" end
     return tostring(math.floor(value + 0.5))
 end
 
 -- Thousands separator for large counts (honor, kills, rep).
-local function FormatNum(value)
+function F.FormatNum(value)
     if value == nil then return "-" end
     local text = tostring(math.floor(value + 0.5))
     local sign = ""
@@ -105,19 +106,19 @@ local function FormatNum(value)
     return sign .. text .. grouped
 end
 
-local function Pct(value)
+function F.Pct(value)
     if value == nil then return "-" end
     return string.format("%.2f%%", value)
 end
 
 -- Call a stat API only if it exists on this client; a missing
 -- API returns nil (shown as "-") instead of breaking the sheet.
-local function Call(fn, ...)
+function F.Call(fn, ...)
     if fn then return fn(...) end
     return nil
 end
 
-local function ApplyWindowSkin(window)
+function F.ApplyWindowSkin(window)
     window:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -128,7 +129,7 @@ local function ApplyWindowSkin(window)
     window:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
 end
 
-local function ApplyPanelSkin(panel)
+function F.ApplyPanelSkin(panel)
     panel:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -139,7 +140,7 @@ local function ApplyPanelSkin(panel)
     panel:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
 end
 
-local function CreateCloseButton(window, onClick)
+function F.CreateCloseButton(window, onClick)
     local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
     close:SetWidth(24)
     close:SetHeight(24)
@@ -163,15 +164,15 @@ local function CreateCloseButton(window, onClick)
     return close
 end
 
-local function SavePosition()
+function F.SavePosition()
     if not frame then return end
-    local db = GetDB()
+    local db = F.GetDB()
     local point, _, relPoint, x, y = frame:GetPoint()
     db.point, db.relPoint, db.x, db.y = point, relPoint, x, y
 end
 
-local function RestorePosition()
-    local db = GetDB()
+function F.RestorePosition()
+    local db = F.GetDB()
     frame:ClearAllPoints()
     if db.point then
         frame:SetPoint(db.point, UIParent, db.relPoint or db.point,
@@ -206,7 +207,7 @@ local SLOT_NAMES = {
     [19] = "Tabard",
 }
 
-local function RefreshEquipButton(button)
+function F.RefreshEquipButton(button)
     local slot = button.slot
     local texture = GetInventoryItemTexture("player", slot)
     if texture then
@@ -251,13 +252,13 @@ local function RefreshEquipButton(button)
     end
 end
 
-local function RefreshEquipment()
+function F.RefreshEquipment()
     for _, button in pairs(equipButtons) do
-        RefreshEquipButton(button)
+        F.RefreshEquipButton(button)
     end
 end
 
-local function EquipClick(button, mouseButton)
+function F.EquipClick(button, mouseButton)
     -- Right-click does nothing here: unequip only by dragging
     -- the item to your bags, or swap with the arrows /
     -- Alt+click. Trinket slots (13/14) are secure buttons
@@ -283,7 +284,7 @@ local function EquipClick(button, mouseButton)
         return
     end
     if InCombatLockdown() then
-        Print("You cannot change equipment in combat.")
+        F.Print("You cannot change equipment in combat.")
         return
     end
     if CursorHasItem() then
@@ -310,16 +311,16 @@ local EQUIP_LOC_SLOTS = {
     INVTYPE_RELIC = {18}, INVTYPE_TABARD = {19},
 }
 
-local function CloseSwapMenu()
+function F.CloseSwapMenu()
     if swapMenu then swapMenu:Hide() end
     if swapCatcher then swapCatcher:Hide() end
     swapSlot = nil
 end
 
-local function EquipBagItem(bag, bagSlot, slot, link)
+function F.EquipBagItem(bag, bagSlot, slot, link)
     if not slot then return false end
     if InCombatLockdown() and slot < 16 then
-        Print("You cannot change armor in combat. Weapons only.")
+        F.Print("You cannot change armor in combat. Weapons only.")
         return false
     end
     -- Equip directly by link into the exact slot first. The old
@@ -334,12 +335,12 @@ local function EquipBagItem(bag, bagSlot, slot, link)
     if link then
         EquipItemByName(link, slot)
         if GetInventoryItemLink("player", slot) == link then
-            CloseSwapMenu()
+            F.CloseSwapMenu()
             return true
         end
     end
     if InCombatLockdown() then
-        CloseSwapMenu()
+        F.CloseSwapMenu()
         return false
     end
     -- Fallback pickup swap, only while that bag slot still
@@ -365,12 +366,12 @@ local function EquipBagItem(bag, bagSlot, slot, link)
             if CursorHasItem() then ClearCursor() end
         end
     end
-    CloseSwapMenu()
+    F.CloseSwapMenu()
     return link and
         GetInventoryItemLink("player", slot) == link or false
 end
 
-local function GetSwapRow(index)
+function F.GetSwapRow(index)
     if swapRows[index] then return swapRows[index] end
     local row = CreateFrame("Button", nil, swapChild)
     row:SetWidth(238)
@@ -402,25 +403,25 @@ local function GetSwapRow(index)
     row:SetScript("OnClick", function(self)
         -- Click or Alt+click a bag alternative to equip it
         -- into the slot this list was opened for.
-        EquipBagItem(self.bag, self.bagSlot, swapSlot, self.link)
+        F.EquipBagItem(self.bag, self.bagSlot, swapSlot, self.link)
     end)
     swapRows[index] = row
     return row
 end
 
-local function CreateSwapMenu()
+function F.CreateSwapMenu()
     swapCatcher = CreateFrame("Button", nil, frame)
     swapCatcher:SetAllPoints(UIParent)
     swapCatcher:SetFrameStrata("DIALOG")
     swapCatcher:RegisterForClicks("AnyUp")
-    swapCatcher:SetScript("OnClick", CloseSwapMenu)
+    swapCatcher:SetScript("OnClick", F.CloseSwapMenu)
     swapCatcher:Hide()
 
     swapMenu = CreateFrame("Frame", "CharForeverSwapMenu", frame)
     swapMenu:SetWidth(272)
     swapMenu:SetFrameStrata("FULLSCREEN_DIALOG")
     swapMenu:SetToplevel(true)
-    ApplyWindowSkin(swapMenu)
+    F.ApplyWindowSkin(swapMenu)
     swapMenu:Hide()
     tinsert(UISpecialFrames, "CharForeverSwapMenu")
 
@@ -451,9 +452,9 @@ local function CreateSwapMenu()
     swapRows = {}
 end
 
-local function OpenSwapMenu(slot, anchor, side)
+function F.OpenSwapMenu(slot, anchor, side)
     if swapSlot == slot and swapMenu and swapMenu:IsShown() then
-        CloseSwapMenu()
+        F.CloseSwapMenu()
         return
     end
     swapSlot = slot
@@ -501,7 +502,7 @@ local function OpenSwapMenu(slot, anchor, side)
         swapScroll:Show()
     end
     for index, item in ipairs(items) do
-        local row = GetSwapRow(index)
+        local row = F.GetSwapRow(index)
         row.bag, row.bagSlot, row.link = item.bag, item.bagSlot, item.link
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", swapChild, "TOPLEFT", 0,
@@ -550,7 +551,7 @@ local function OpenSwapMenu(slot, anchor, side)
     end
 end
 
-local function StyleSwapArrow(arrow, highlighted)
+function F.StyleSwapArrow(arrow, highlighted)
     if highlighted then
         arrow:SetBackdropBorderColor(1, 0.82, 0.25, 1)
         arrow:SetBackdropColor(0.35, 0.25, 0.07, 1)
@@ -566,15 +567,15 @@ end
 
 -- Holding Shift over an equipped item lights up every swap
 -- arrow, so the swap affordance is obvious.
-local function SetSwapArrowsHighlighted(highlighted)
+function F.SetSwapArrowsHighlighted(highlighted)
     shiftArrowsHighlighted = highlighted and true or false
     for _, arrow in pairs(swapArrows) do
-        StyleSwapArrow(arrow,
+        F.StyleSwapArrow(arrow,
             shiftArrowsHighlighted or arrow == hoveredSwapArrow)
     end
 end
 
-local function CreateSwapArrow(parent, slot, x, y, side)
+function F.CreateSwapArrow(parent, slot, x, y, side)
     local arrow = CreateFrame("Button", nil, parent)
     if side == "bottom" then
         arrow:SetWidth(18)
@@ -608,11 +609,11 @@ local function CreateSwapArrow(parent, slot, x, y, side)
     elseif side == "right" then text:SetText("<")
     else text:SetText("^") end
     arrow:SetScript("OnClick", function(self)
-        OpenSwapMenu(slot, self, side)
+        F.OpenSwapMenu(slot, self, side)
     end)
     arrow:SetScript("OnEnter", function(self)
         hoveredSwapArrow = self
-        StyleSwapArrow(self, true)
+        F.StyleSwapArrow(self, true)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Swap " .. (SLOT_NAMES[slot] or "item"))
         GameTooltip:AddLine(
@@ -622,7 +623,7 @@ local function CreateSwapArrow(parent, slot, x, y, side)
     end)
     arrow:SetScript("OnLeave", function(self)
         if hoveredSwapArrow == self then hoveredSwapArrow = nil end
-        StyleSwapArrow(self, shiftArrowsHighlighted)
+        F.StyleSwapArrow(self, shiftArrowsHighlighted)
         GameTooltip:Hide()
     end)
     return arrow
@@ -655,7 +656,7 @@ local STAT_NAMES = {
     ITEM_MOD_ARMOR_PENETRATION_RATING_SHORT = "Armor Penetration",
     ITEM_MOD_SPELL_PENETRATION_SHORT = "Spell Penetration",
 }
-local function AddStatDiffLines(tip, newLink, equippedLink)
+function F.AddStatDiffLines(tip, newLink, equippedLink)
     if type(GetItemStats) ~= "function" then return end
     local okNew, newStats = pcall(GetItemStats, newLink)
     local okOld, oldStats = pcall(GetItemStats, equippedLink)
@@ -703,7 +704,7 @@ local COMPARE_EQUIP_SLOTS = {
 }
 -- Best alternative for an equipment slot sitting in the bags
 -- (highest item level, then quality), for Shift comparison.
-local function BestBagItemForSlot(slot)
+function F.BestBagItemForSlot(slot)
     local bestLink, bestLevel, bestQuality, bestBag, bestBagSlot
     local equippedLink = GetInventoryItemLink("player", slot)
     for bag = 0, 4 do
@@ -746,7 +747,7 @@ end
 -- hiding is delayed briefly and cancelled while the mouse is
 -- over either the slot or the bag; releasing Alt while already
 -- over the bag also keeps it clickable.
-local function HideAltBagButton(hideTooltips)
+function F.HideAltBagButton(hideTooltips)
     altBagHideAt = nil
     altBagOwner = nil
     altFlyoutOwner = nil
@@ -758,21 +759,21 @@ local function HideAltBagButton(hideTooltips)
     end
 end
 
-local function ScheduleAltBagHide()
+function F.ScheduleAltBagHide()
     if (altBagButton and altBagButton:IsShown()) or
         (altFlyout and altFlyout:IsShown()) then
         altBagHideAt = GetTime() + 0.35
     end
 end
 
-local function PlaceEquippedInBags(slot)
+function F.PlaceEquippedInBags(slot)
     if not GetInventoryItemTexture("player", slot) then return end
     if CursorHasItem() then
-        Print("Put down the item on your cursor first.")
+        F.Print("Put down the item on your cursor first.")
         return
     end
     if InCombatLockdown() and slot < 16 then
-        Print("You cannot change armor in combat. Weapons only.")
+        F.Print("You cannot change armor in combat. Weapons only.")
         return
     end
     PickupInventoryItem(slot)
@@ -786,14 +787,14 @@ local function PlaceEquippedInBags(slot)
     end
     if CursorHasItem() then
         ClearCursor()
-        Print("Your bags are full.")
+        F.Print("Your bags are full.")
     end
-    HideAltBagButton(true)
-    RefreshEquipment()
-    if RefreshModel then RefreshModel() end
+    F.HideAltBagButton(true)
+    F.RefreshEquipment()
+    if F.RefreshModel then F.RefreshModel() end
 end
 
-local function CreateAltBagButton()
+function F.CreateAltBagButton()
     if altBagButton then return altBagButton end
     local button = CreateFrame("Button", "CharForeverPlaceInBags",
         UIParent)
@@ -844,11 +845,11 @@ local function CreateAltBagButton()
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function()
-        ScheduleAltBagHide()
+        F.ScheduleAltBagHide()
     end)
     button:SetScript("OnClick", function()
         if altBagOwner then
-            PlaceEquippedInBags(altBagOwner.slot)
+            F.PlaceEquippedInBags(altBagOwner.slot)
         end
     end)
     button:SetScript("OnUpdate", function(self)
@@ -861,7 +862,7 @@ local function CreateAltBagButton()
         end
         if GetTime() >= altBagHideAt then
             local owner = GameTooltip:GetOwner()
-            HideAltBagButton(owner == self or
+            F.HideAltBagButton(owner == self or
                 owner == altBagOwner)
         end
     end)
@@ -870,8 +871,8 @@ local function CreateAltBagButton()
     return button
 end
 
-local function ShowAltBagButton(owner)
-    local button = CreateAltBagButton()
+function F.ShowAltBagButton(owner)
+    local button = F.CreateAltBagButton()
     altBagOwner = owner
     altBagHideAt = nil
     button:ClearAllPoints()
@@ -890,7 +891,7 @@ end
 -- from the slot onto the flyout must not dismiss it (shared
 -- delayed hide with the bag icon), and releasing Alt while
 -- already over the flyout keeps it clickable.
-local function BagAlternativesForSlot(slot)
+function F.BagAlternativesForSlot(slot)
     local items = {}
     local equippedLink = GetInventoryItemLink("player", slot)
     for bag = 0, 4 do
@@ -929,7 +930,7 @@ local function BagAlternativesForSlot(slot)
     return items
 end
 
-local function CreateAltFlyout()
+function F.CreateAltFlyout()
     if altFlyout then return altFlyout end
     local flyout = CreateFrame("Frame", "CharForeverAltFlyout",
         UIParent)
@@ -960,7 +961,7 @@ local function CreateAltFlyout()
         "GameFontHighlightSmall")
     flyout.more:SetTextColor(0.6, 0.6, 0.6)
     flyout:SetScript("OnEnter", function() altBagHideAt = nil end)
-    flyout:SetScript("OnLeave", ScheduleAltBagHide)
+    flyout:SetScript("OnLeave", F.ScheduleAltBagHide)
     flyout:SetScript("OnUpdate", function(self)
         if not altBagHideAt then return end
         if self:IsMouseOver() or
@@ -970,7 +971,7 @@ local function CreateAltFlyout()
             return
         end
         if GetTime() >= altBagHideAt then
-            HideAltBagButton(true)
+            F.HideAltBagButton(true)
         end
     end)
     altFlyoutButtons = {}
@@ -979,7 +980,7 @@ local function CreateAltFlyout()
     return flyout
 end
 
-local function GetAltFlyoutButton(index)
+function F.GetAltFlyoutButton(index)
     if altFlyoutButtons[index] then return altFlyoutButtons[index] end
     local button = CreateFrame("Button", nil, altFlyout)
     button:SetWidth(38)
@@ -1021,12 +1022,12 @@ local function GetAltFlyoutButton(index)
             local equippedLink = GetInventoryItemLink("player",
                 altFlyoutOwner.slot)
             if equippedLink then
-                AddStatDiffLines(GameTooltip, self.link, equippedLink)
+                F.AddStatDiffLines(GameTooltip, self.link, equippedLink)
             end
         end
         GameTooltip:Show()
     end)
-    button:SetScript("OnLeave", ScheduleAltBagHide)
+    button:SetScript("OnLeave", F.ScheduleAltBagHide)
     local function FlyoutButtonClick(self, mouseButton)
         if mouseButton and mouseButton ~= "LeftButton" then
             return
@@ -1046,10 +1047,10 @@ local function GetAltFlyoutButton(index)
         local slot = self.targetSlot or
             (altFlyoutOwner and altFlyoutOwner.slot)
         if slot and self.bag and self.bagSlot then
-            EquipBagItem(self.bag, self.bagSlot, slot, self.link)
-            HideAltBagButton(true)
-            RefreshEquipment()
-            if RefreshModel then RefreshModel() end
+            F.EquipBagItem(self.bag, self.bagSlot, slot, self.link)
+            F.HideAltBagButton(true)
+            F.RefreshEquipment()
+            if F.RefreshModel then F.RefreshModel() end
         end
     end
     button:SetScript("OnMouseUp", FlyoutButtonClick)
@@ -1058,11 +1059,11 @@ local function GetAltFlyoutButton(index)
     return button
 end
 
-local function ShowAltFlyout(owner)
-    local flyout = CreateAltFlyout()
+function F.ShowAltFlyout(owner)
+    local flyout = F.CreateAltFlyout()
     altFlyoutOwner = owner
     altBagHideAt = nil
-    local items = BagAlternativesForSlot(owner.slot)
+    local items = F.BagAlternativesForSlot(owner.slot)
     local shown = math.min(#items, 20)
     local cols = math.max(1, math.min(shown, 5))
     if shown == 0 then
@@ -1089,7 +1090,7 @@ local function ShowAltFlyout(owner)
     flyout.title:SetText("Click to swap (" .. #items .. ")")
     for index = 1, shown do
         local item = items[index]
-        local button = GetAltFlyoutButton(index)
+        local button = F.GetAltFlyoutButton(index)
         button.bag, button.bagSlot, button.link =
             item.bag, item.bagSlot, item.link
         button.targetSlot = owner.slot
@@ -1132,7 +1133,7 @@ local function ShowAltFlyout(owner)
     return flyout
 end
 
-local function CreateEquipButton(parent, slot, x, y)
+function F.CreateEquipButton(parent, slot, x, y)
     -- Trinket slots are secure action buttons: right-click
     -- uses the equipped trinket through the secure handler
     -- (type2="item" + slot attribute, no bag, so the secure
@@ -1203,15 +1204,15 @@ local function CreateEquipButton(parent, slot, x, y)
         -- arrows still open the full list to pick manually.
         if mouseButton == "LeftButton" and IsAltKeyDown() and
             not CursorHasItem() then
-            local link, bag, bagSlot = BestBagItemForSlot(self.slot)
+            local link, bag, bagSlot = F.BestBagItemForSlot(self.slot)
             if link and bag and bagSlot then
-                EquipBagItem(bag, bagSlot, self.slot, link)
+                F.EquipBagItem(bag, bagSlot, self.slot, link)
             else
-                Print("No items in your bags for this slot.")
+                F.Print("No items in your bags for this slot.")
             end
             return
         end
-        EquipClick(self, mouseButton)
+        F.EquipClick(self, mouseButton)
     end
     if isTrinket then
         -- Do not override OnClick: it belongs to the secure
@@ -1228,21 +1229,21 @@ local function CreateEquipButton(parent, slot, x, y)
     end)
     button:SetScript("OnReceiveDrag", function(self)
         if InCombatLockdown() then
-            Print("You cannot change equipment in combat.")
+            F.Print("You cannot change equipment in combat.")
         else
             PickupInventoryItem(self.slot)
         end
     end)
     button:SetScript("OnEnter", function(self)
         hoveredEquipButton = self
-        SetSwapArrowsHighlighted(IsAltKeyDown() or IsShiftKeyDown())
+        F.SetSwapArrowsHighlighted(IsAltKeyDown() or IsShiftKeyDown())
         local equipped = GetInventoryItemTexture("player", self.slot)
         local showAlt = IsAltKeyDown()
         local showBag = equipped and showAlt
         if showBag then
             -- Show the bag first, unconditionally: it does
             -- not depend on a comparison alternative existing.
-            ShowAltBagButton(self)
+            F.ShowAltBagButton(self)
         elseif altBagButton then
             altBagButton:Hide()
             altBagOwner = nil
@@ -1251,7 +1252,7 @@ local function CreateEquipButton(parent, slot, x, y)
         -- as clickable icons beside the slot, to swap.
         local flyout
         if showAlt then
-            flyout = ShowAltFlyout(self)
+            flyout = F.ShowAltFlyout(self)
         elseif altFlyout then
             altFlyout:Hide()
             altFlyoutOwner = nil
@@ -1296,7 +1297,7 @@ local function CreateEquipButton(parent, slot, x, y)
                 "Alt+click to equip best from your bags", 0.5, 0.5, 0.5)
         end
         GameTooltip:Show()
-        if showBag then ShowAltBagButton(self) end
+        if showBag then F.ShowAltBagButton(self) end
         if flyout then flyout:Show(); flyout:Raise() end
         -- Alt/Shift hover comparison, like the default sheet: the item
         -- on the cursor if there is one, otherwise the best
@@ -1308,7 +1309,7 @@ local function CreateEquipButton(parent, slot, x, y)
             if kind == "item" and cursorLink then
                 compareLink, compareLabel = cursorLink, "On Cursor"
             else
-                compareLink = BestBagItemForSlot(self.slot)
+                compareLink = F.BestBagItemForSlot(self.slot)
                 compareLabel = "In Your Bags"
             end
             local equippedLink =
@@ -1326,7 +1327,7 @@ local function CreateEquipButton(parent, slot, x, y)
                 ShoppingTooltip1:SetHyperlink(compareLink)
                 ShoppingTooltip1:AddLine(compareLabel, 0.5, 0.5, 0.5)
                 if equippedLink then
-                    AddStatDiffLines(ShoppingTooltip1, compareLink,
+                    F.AddStatDiffLines(ShoppingTooltip1, compareLink,
                         equippedLink)
                 end
                 ShoppingTooltip1:Show()
@@ -1347,14 +1348,14 @@ local function CreateEquipButton(parent, slot, x, y)
     end)
     button:SetScript("OnLeave", function(self)
         if hoveredEquipButton == self then hoveredEquipButton = nil end
-        SetSwapArrowsHighlighted(false)
+        F.SetSwapArrowsHighlighted(false)
         if (altBagButton and altBagButton:IsShown() and
             altBagOwner == self) or
             (altFlyout and altFlyout:IsShown() and
             altFlyoutOwner == self) then
             -- Mouse may be heading for the bag/flyout: keep the
             -- tooltips up briefly instead of dismissing them.
-            ScheduleAltBagHide()
+            F.ScheduleAltBagHide()
         else
             if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
             GameTooltip:Hide()
@@ -1366,7 +1367,7 @@ end
 
 -- Stats ----------------------------------------------------
 
-local function AverageItemLevel()
+function F.AverageItemLevel()
     local total, count = 0, 0
     for slot = 1, 18 do
         if slot ~= 4 then
@@ -1381,14 +1382,14 @@ local function AverageItemLevel()
         end
     end
     if count == 0 then return "-" end
-    return Num(total / count)
+    return F.Num(total / count)
 end
 
 
 -- Exact Blizzard-style stat tooltip helpers. Prefer the client's
 -- own GlobalStrings (localized, exact wording) when present;
 -- fall back to the English 3.3.5 wording with the same values.
-local function GlobalTip(name, fallback, ...)
+function F.GlobalTip(name, fallback, ...)
     local text = _G[name]
     if type(text) == "string" then
         local ok, formatted = pcall(string.format, text, ...)
@@ -1404,7 +1405,7 @@ local function GlobalTip(name, fallback, ...)
     return nil
 end
 
-local function ArmorReduction(armor, level)
+function F.ArmorReduction(armor, level)
     armor = armor or 0
     level = level or 80
     local levelModifier = level
@@ -1418,7 +1419,7 @@ local function ArmorReduction(armor, level)
     return reduction
 end
 
-local function BuildStats()
+function F.BuildStats()
     local sections = {}
     local function Section(title)
         local section = { title = title, rows = {} }
@@ -1505,34 +1506,34 @@ local function BuildStats()
     end
 
     local general = Section("General")
-    Row(general, "Health", Num(Call(UnitHealthMax, "player")))
-    local powerType, powerToken = Call(UnitPowerType, "player")
+    Row(general, "Health", F.Num(F.Call(UnitHealthMax, "player")))
+    local powerType, powerToken = F.Call(UnitPowerType, "player")
     local powerNames = {
         MANA = "Mana", RAGE = "Rage", FOCUS = "Focus",
         ENERGY = "Energy", RUNIC_POWER = "Runic Power",
         HAPPINESS = "Happiness",
     }
     Row(general, powerNames[powerToken] or "Mana",
-        Num(Call(UnitPowerMax, "player", powerType)))
-    local speed = Call(GetUnitSpeed, "player") or 7
-    Row(general, "Movement Speed", Pct(speed / 7 * 100))
-    Row(general, "Level", Call(UnitLevel, "player") or "-")
-    local xp, xpMax = Call(UnitXP, "player"), Call(UnitXPMax, "player")
+        F.Num(F.Call(UnitPowerMax, "player", powerType)))
+    local speed = F.Call(GetUnitSpeed, "player") or 7
+    Row(general, "Movement Speed", F.Pct(speed / 7 * 100))
+    Row(general, "Level", F.Call(UnitLevel, "player") or "-")
+    local xp, xpMax = F.Call(UnitXP, "player"), F.Call(UnitXPMax, "player")
     if xp and xpMax and xpMax > 0 then
         Row(general, "Experience",
-            xp .. " / " .. xpMax .. " (" .. Pct(xp / xpMax * 100) .. ")")
+            xp .. " / " .. xpMax .. " (" .. F.Pct(xp / xpMax * 100) .. ")")
     end
-    local rested = Call(GetXPExhaustion)
+    local rested = F.Call(GetXPExhaustion)
     if rested and rested > 0 then
-        Row(general, "Rested", Num(rested))
+        Row(general, "Rested", F.Num(rested))
     end
-    Row(general, "Average Item Level", AverageItemLevel())
-    local armorBase, armor, _, armorPos, armorNeg = Call(UnitArmor, "player")
-    local playerLevel = Call(UnitLevel, "player") or 80
-    local armorTip = GlobalTip("STAT_ARMOR_TOOLTIP",
+    Row(general, "Average Item Level", F.AverageItemLevel())
+    local armorBase, armor, _, armorPos, armorNeg = F.Call(UnitArmor, "player")
+    local playerLevel = F.Call(UnitLevel, "player") or 80
+    local armorTip = F.GlobalTip("STAT_ARMOR_TOOLTIP",
         "Reduces Physical Damage taken by %.2f%%",
-        ArmorReduction(armor, playerLevel))
-    Row(general, "Armor", Num(armor), armorTip,
+        F.ArmorReduction(armor, playerLevel))
+    Row(general, "Armor", F.Num(armor), armorTip,
         BonusColor(armorBase, armor, armorPos, armorNeg))
 
     local primary = Section("Base Stats")
@@ -1543,7 +1544,7 @@ local function BuildStats()
     local primaryNeg = {}
     for i = 1, 5 do
         local base, effective, posBuff, negBuff =
-            Call(UnitStat, "player", i)
+            F.Call(UnitStat, "player", i)
         primaryValues[i] = effective
         primaryColors[i] = BonusColor(base, effective, posBuff, negBuff)
         primaryPos[i] = posBuff
@@ -1553,16 +1554,16 @@ local function BuildStats()
         local effective = primaryValues[i]
         if not effective then return nil end
         if i == 1 then
-            local attackPower = Call(GetAttackPowerForStat, 1, effective) or 0
+            local attackPower = F.Call(GetAttackPowerForStat, 1, effective) or 0
             local blockValue = math.floor(effective / 20)
-            return GlobalTip("STAT_STRENGTH_TOOLTIP",
+            return F.GlobalTip("STAT_STRENGTH_TOOLTIP",
                 "Increases Attack Power by %d\n" ..
                 "Increases the amount of damage that can be blocked with a shield by %d",
                 attackPower, blockValue)
         elseif i == 2 then
-            local attackPower = Call(GetAttackPowerForStat, 2, effective) or 0
-            local critChance = Call(GetCritChanceFromAgility, "player") or 0
-            return GlobalTip("STAT_AGILITY_TOOLTIP",
+            local attackPower = F.Call(GetAttackPowerForStat, 2, effective) or 0
+            local critChance = F.Call(GetCritChanceFromAgility, "player") or 0
+            return F.GlobalTip("STAT_AGILITY_TOOLTIP",
                 "Increases Attack Power by %d\n" ..
                 "Increases the chance to score a critical hit by %.2f%%\n" ..
                 "Increases Armor by %d",
@@ -1572,28 +1573,28 @@ local function BuildStats()
             if effective > 20 then
                 health = (effective - 20) * 10 + 20
             end
-            return GlobalTip("STAT_STAMINA_TOOLTIP",
+            return F.GlobalTip("STAT_STAMINA_TOOLTIP",
                 "Increases Health by %d", health)
         elseif i == 4 then
             local mana = effective
             if effective > 20 then
                 mana = (effective - 20) * 15 + 20
             end
-            local critChance = Call(GetSpellCritChanceFromIntellect, "player") or 0
-            return GlobalTip("STAT_INTELLECT_TOOLTIP",
+            local critChance = F.Call(GetSpellCritChanceFromIntellect, "player") or 0
+            return F.GlobalTip("STAT_INTELLECT_TOOLTIP",
                 "Increases Mana by %d\n" ..
                 "Increases chance to score a critical hit with spells by %.2f%%",
                 mana, critChance)
         else
-            local healthRegen = Call(GetUnitHealthRegenRateFromSpirit, "player")
-            local manaRegenRate = Call(GetUnitManaRegenRateFromSpirit, "player")
+            local healthRegen = F.Call(GetUnitHealthRegenRateFromSpirit, "player")
+            local manaRegenRate = F.Call(GetUnitManaRegenRateFromSpirit, "player")
             if healthRegen and manaRegenRate then
-                return GlobalTip("STAT_SPIRIT_TOOLTIP",
+                return F.GlobalTip("STAT_SPIRIT_TOOLTIP",
                     "Increases Health Regeneration by %d per 5 seconds while not in combat\n" ..
                     "Increases Mana Regeneration by %d per 5 seconds while not casting",
                     healthRegen * 5, manaRegenRate * 5)
             end
-            local baseRegen, castingRegen = Call(GetManaRegen)
+            local baseRegen, castingRegen = F.Call(GetManaRegen)
             if baseRegen then
                 return string.format(
                     "%d mana regenerated every 5 seconds while not casting\n" ..
@@ -1604,10 +1605,10 @@ local function BuildStats()
         return nil
     end
     for i = 1, 5 do
-        Row(primary, names[i], Num(primaryValues[i]), PrimaryTip(i),
+        Row(primary, names[i], F.Num(primaryValues[i]), PrimaryTip(i),
             primaryColors[i])
     end
-    Row(primary, "Armor", Num(armor), armorTip,
+    Row(primary, "Armor", F.Num(armor), armorTip,
         BonusColor(armorBase, armor, armorPos, armorNeg))
 
     local melee = Section("Melee")
@@ -1622,8 +1623,8 @@ local function BuildStats()
     -- (Hit/Haste/Expertise/Armor Penetration) expose no
     -- buff amount in 3.3.5, so they stay white.
     local lowDmg, hiDmg, offLow, offHi, dmgPos, dmgNeg =
-        Call(UnitDamage, "player")
-    local apBase, apPos, apNeg = Call(UnitAttackPower, "player")
+        F.Call(UnitDamage, "player")
+    local apBase, apPos, apNeg = F.Call(UnitAttackPower, "player")
     -- UnitDamage's physical bonus can stay 0 while buffs
     -- raise Attack Power (Agility/Strength), leaving Melee
     -- Damage white next to a green Attack Power (Alan's
@@ -1637,46 +1638,46 @@ local function BuildStats()
             (primaryPos[1] or 0) + (primaryPos[2] or 0),
         (dmgNeg or 0) + (apNeg or 0) +
             (primaryNeg[1] or 0) + (primaryNeg[2] or 0))
-    Row(melee, "Damage", Num(lowDmg) .. " - " .. Num(hiDmg),
+    Row(melee, "Damage", F.Num(lowDmg) .. " - " .. F.Num(hiDmg),
         nil, dmgColor)
     if offLow and offLow > 0 then
-        Row(melee, "Off Hand Damage", Num(offLow) .. " - " .. Num(offHi),
+        Row(melee, "Off Hand Damage", F.Num(offLow) .. " - " .. F.Num(offHi),
             nil, dmgColor)
     end
-    local mainSpeed, offSpeed = Call(UnitAttackSpeed, "player")
+    local mainSpeed, offSpeed = F.Call(UnitAttackSpeed, "player")
     Row(melee, "Speed", string.format("%.2f", mainSpeed or 0) ..
         (offSpeed and (" / " .. string.format("%.2f", offSpeed)) or ""))
     local meleeAP = (apBase or 0) + (apPos or 0) + (apNeg or 0)
-    Row(melee, "Attack Power", Num(meleeAP),
+    Row(melee, "Attack Power", F.Num(meleeAP),
         string.format("Increases melee damage by %.1f damage per second",
             meleeAP / 14),
         BonusColor(nil, nil, apPos, apNeg))
-    Row(melee, "Hit Rating", Num(Call(GetCombatRating, 6)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 6)) .. ")",
+    Row(melee, "Hit Rating", F.Num(F.Call(GetCombatRating, 6)) ..
+        " (" .. F.Pct(F.Call(GetCombatRatingBonus, 6)) .. ")",
         string.format("Increases your chance to hit with melee attacks by %.2f%% (%d hit rating)",
-            Call(GetCombatRatingBonus, 6) or 0,
-            Call(GetCombatRating, 6) or 0))
-    Row(melee, "Crit Chance", Pct(Call(GetCritChance)),
+            F.Call(GetCombatRatingBonus, 6) or 0,
+            F.Call(GetCombatRating, 6) or 0))
+    Row(melee, "Crit Chance", F.Pct(F.Call(GetCritChance)),
         string.format("Your melee attacks have a %.2f%% chance to critically strike for extra damage",
-            Call(GetCritChance) or 0),
+            F.Call(GetCritChance) or 0),
         BonusColor(nil, nil, primaryPos[2], primaryNeg[2]))
-    local expertiseMain, expertiseOff = Call(GetExpertisePercent)
-    Row(melee, "Expertise", Num(Call(GetExpertise)),
+    local expertiseMain, expertiseOff = F.Call(GetExpertisePercent)
+    Row(melee, "Expertise", F.Num(F.Call(GetExpertise)),
         string.format("Reduces the chance your melee attacks are dodged or parried by %.2f%%",
             expertiseMain or 0) ..
             (expertiseOff and expertiseOff ~= expertiseMain and
                 string.format(" (off hand %.2f%%)", expertiseOff) or ""))
-    Row(melee, "Haste Rating", Num(Call(GetCombatRating, 18)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 18)) .. ")",
+    Row(melee, "Haste Rating", F.Num(F.Call(GetCombatRating, 18)) ..
+        " (" .. F.Pct(F.Call(GetCombatRatingBonus, 18)) .. ")",
         string.format("Increases your melee attack speed by %.2f%% (%d haste rating)",
-            Call(GetCombatRatingBonus, 18) or 0,
-            Call(GetCombatRating, 18) or 0))
-    local armorPen = Call(GetArmorPenetration) or
-        Call(GetCombatRatingBonus, 25) or 0
-    Row(melee, "Armor Penetration", Num(Call(GetCombatRating, 25)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 25)) .. ")",
+            F.Call(GetCombatRatingBonus, 18) or 0,
+            F.Call(GetCombatRating, 18) or 0))
+    local armorPen = F.Call(GetArmorPenetration) or
+        F.Call(GetCombatRatingBonus, 25) or 0
+    Row(melee, "Armor Penetration", F.Num(F.Call(GetCombatRating, 25)) ..
+        " (" .. F.Pct(F.Call(GetCombatRatingBonus, 25)) .. ")",
         string.format("Your melee attacks ignore %.2f%% of the target's armor (%d armor penetration rating)",
-            armorPen, Call(GetCombatRating, 25) or 0))
+            armorPen, F.Call(GetCombatRating, 25) or 0))
 
     local ranged = Section("Ranged")
     -- Ranged colors like Melee: UnitRangedDamage returns
@@ -1685,111 +1686,111 @@ local function BuildStats()
     -- Crit Chance follows the Agility buff amount. Speed
     -- and Hit Rating expose no buff amount, so stay white.
     local rSpeed, rLow, rHi, rDmgPos, rDmgNeg =
-        Call(UnitRangedDamage, "player")
-    local rapBase, rapPos, rapNeg = Call(UnitRangedAttackPower, "player")
-    Row(ranged, "Damage", Num(rLow) .. " - " .. Num(rHi),
+        F.Call(UnitRangedDamage, "player")
+    local rapBase, rapPos, rapNeg = F.Call(UnitRangedAttackPower, "player")
+    Row(ranged, "Damage", F.Num(rLow) .. " - " .. F.Num(rHi),
         nil, BonusColor(nil, nil,
             (rDmgPos or 0) + (rapPos or 0),
             (rDmgNeg or 0) + (rapNeg or 0)))
     Row(ranged, "Speed", string.format("%.2f", rSpeed or 0))
     local rangedAP = (rapBase or 0) + (rapPos or 0) + (rapNeg or 0)
-    Row(ranged, "Attack Power", Num(rangedAP),
+    Row(ranged, "Attack Power", F.Num(rangedAP),
         string.format("Increases ranged damage by %.1f damage per second",
             rangedAP / 14),
         BonusColor(nil, nil, rapPos, rapNeg))
-    Row(ranged, "Hit Rating", Num(Call(GetCombatRating, 7)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 7)) .. ")",
+    Row(ranged, "Hit Rating", F.Num(F.Call(GetCombatRating, 7)) ..
+        " (" .. F.Pct(F.Call(GetCombatRatingBonus, 7)) .. ")",
         string.format("Increases your chance to hit with ranged attacks by %.2f%% (%d hit rating)",
-            Call(GetCombatRatingBonus, 7) or 0,
-            Call(GetCombatRating, 7) or 0))
-    Row(ranged, "Crit Chance", Pct(Call(GetRangedCritChance)),
+            F.Call(GetCombatRatingBonus, 7) or 0,
+            F.Call(GetCombatRating, 7) or 0))
+    Row(ranged, "Crit Chance", F.Pct(F.Call(GetRangedCritChance)),
         string.format("Your ranged attacks have a %.2f%% chance to critically strike for extra damage",
-            Call(GetRangedCritChance) or 0),
+            F.Call(GetRangedCritChance) or 0),
         BonusColor(nil, nil, primaryPos[2], primaryNeg[2]))
 
     local spell = Section("Spell")
     local schools = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
     local bestBonus, bestSchool = 0, nil
     for school = 2, 7 do
-        local bonus = Call(GetSpellBonusDamage, school) or 0
+        local bonus = F.Call(GetSpellBonusDamage, school) or 0
         if bonus > bestBonus then
             bestBonus, bestSchool = bonus, schools[school - 1]
         end
     end
-    Row(spell, "Bonus Damage", Num(bestBonus) ..
+    Row(spell, "Bonus Damage", F.Num(bestBonus) ..
         (bestSchool and (" (" .. bestSchool .. ")") or ""),
         "Increases the damage of your spells by up to " ..
-        Num(bestBonus) .. (bestSchool and (" (" .. bestSchool ..
+        F.Num(bestBonus) .. (bestSchool and (" (" .. bestSchool ..
         " school shown)") or "") .. ".")
-    local bonusHealing = Call(GetSpellBonusHealing)
-    Row(spell, "Bonus Healing", Num(bonusHealing),
+    local bonusHealing = F.Call(GetSpellBonusHealing)
+    Row(spell, "Bonus Healing", F.Num(bonusHealing),
         "Increases the healing of your healing spells by up to " ..
-        Num(bonusHealing) .. ".")
-    Row(spell, "Hit Rating", Num(Call(GetCombatRating, 8)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 8)) .. ")",
+        F.Num(bonusHealing) .. ".")
+    Row(spell, "Hit Rating", F.Num(F.Call(GetCombatRating, 8)) ..
+        " (" .. F.Pct(F.Call(GetCombatRatingBonus, 8)) .. ")",
         string.format("Increases your chance to hit with spells by %.2f%% (%d hit rating)",
-            Call(GetCombatRatingBonus, 8) or 0,
-            Call(GetCombatRating, 8) or 0))
+            F.Call(GetCombatRatingBonus, 8) or 0,
+            F.Call(GetCombatRating, 8) or 0))
     local bestCrit = nil
     for school = 2, 7 do
-        local crit = Call(GetSpellCritChance, school)
+        local crit = F.Call(GetSpellCritChance, school)
         if crit and (not bestCrit or crit > bestCrit) then
             bestCrit = crit
         end
     end
-    Row(spell, "Crit Chance", Pct(bestCrit),
+    Row(spell, "Crit Chance", F.Pct(bestCrit),
         string.format("Your spells have a %.2f%% chance to critically strike for extra damage or healing (best school shown)",
             bestCrit or 0))
-    Row(spell, "Haste Rating", Num(Call(GetCombatRating, 20)) ..
-        " (" .. Pct(Call(GetCombatRatingBonus, 20)) .. ")",
+    Row(spell, "Haste Rating", F.Num(F.Call(GetCombatRating, 20)) ..
+        " (" .. F.Pct(F.Call(GetCombatRatingBonus, 20)) .. ")",
         string.format("Increases your spell casting speed by %.2f%% (%d haste rating)",
-            Call(GetCombatRatingBonus, 20) or 0,
-            Call(GetCombatRating, 20) or 0))
-    local manaRegen, manaRegenCasting = Call(GetManaRegen)
-    Row(spell, "Mana Regen", Num((manaRegen or 0) * 5),
-        GlobalTip("MANA_REGEN_TOOLTIP",
+            F.Call(GetCombatRatingBonus, 20) or 0,
+            F.Call(GetCombatRating, 20) or 0))
+    local manaRegen, manaRegenCasting = F.Call(GetManaRegen)
+    Row(spell, "Mana Regen", F.Num((manaRegen or 0) * 5),
+        F.GlobalTip("MANA_REGEN_TOOLTIP",
             "%d mana regenerated every 5 seconds while not casting\n" ..
             "%d mana regenerated every 5 seconds while casting",
             (manaRegen or 0) * 5, (manaRegenCasting or 0) * 5))
 
     local defense = Section("Defense")
-    Row(defense, "Armor", Num(armor), armorTip,
+    Row(defense, "Armor", F.Num(armor), armorTip,
         BonusColor(armorBase, armor, armorPos, armorNeg))
-    local defBase, defMod = Call(UnitDefense, "player")
+    local defBase, defMod = F.Call(UnitDefense, "player")
     local defenseSkill = (defBase or 0) + (defMod or 0)
     local defenseExtra = math.max(0, defenseSkill - playerLevel * 5)
     local defenseBonus = defenseExtra * 0.04
-    Row(defense, "Defense", Num(defenseSkill),
-        GlobalTip("STAT_DEFENSE_TOOLTIP",
+    Row(defense, "Defense", F.Num(defenseSkill),
+        F.GlobalTip("STAT_DEFENSE_TOOLTIP",
             "Increases chance to Dodge, Block and Parry by %.2f%%\n" ..
             "Decreases chance to be hit and critically hit by %.2f%%",
             defenseBonus, defenseBonus))
-    local dodgeChance = Call(GetDodgeChance) or 0
-    Row(defense, "Dodge", Pct(dodgeChance),
-        GlobalTip("STAT_DODGE_TOOLTIP",
+    local dodgeChance = F.Call(GetDodgeChance) or 0
+    Row(defense, "Dodge", F.Pct(dodgeChance),
+        F.GlobalTip("STAT_DODGE_TOOLTIP",
             "Increases your chance to dodge by %.2f%% (%d dodge rating)",
-            Call(GetCombatRatingBonus, 3) or 0,
-            Call(GetCombatRating, 3) or 0))
-    local parryChance = Call(GetParryChance) or 0
-    Row(defense, "Parry", Pct(parryChance),
-        GlobalTip("STAT_PARRY_TOOLTIP",
+            F.Call(GetCombatRatingBonus, 3) or 0,
+            F.Call(GetCombatRating, 3) or 0))
+    local parryChance = F.Call(GetParryChance) or 0
+    Row(defense, "Parry", F.Pct(parryChance),
+        F.GlobalTip("STAT_PARRY_TOOLTIP",
             "Increases your chance to parry by %.2f%% (%d parry rating)",
-            Call(GetCombatRatingBonus, 4) or 0,
-            Call(GetCombatRating, 4) or 0))
-    local blockChance = Call(GetBlockChance) or 0
-    Row(defense, "Block", Pct(blockChance),
-        GlobalTip("STAT_BLOCK_TOOLTIP",
+            F.Call(GetCombatRatingBonus, 4) or 0,
+            F.Call(GetCombatRating, 4) or 0))
+    local blockChance = F.Call(GetBlockChance) or 0
+    Row(defense, "Block", F.Pct(blockChance),
+        F.GlobalTip("STAT_BLOCK_TOOLTIP",
             "Increases your chance to block by %.2f%% (%d block rating)\n" ..
             "Blocked attacks will not damage you for more than your block value",
-            Call(GetCombatRatingBonus, 5) or 0,
-            Call(GetCombatRating, 5) or 0))
-    local blockValue = Call(GetShieldBlock) or 0
-    Row(defense, "Block Value", Num(blockValue),
+            F.Call(GetCombatRatingBonus, 5) or 0,
+            F.Call(GetCombatRating, 5) or 0))
+    local blockValue = F.Call(GetShieldBlock) or 0
+    Row(defense, "Block Value", F.Num(blockValue),
         string.format("Blocked attacks deal %d less damage", blockValue))
-    local resilience = Call(GetCombatRating, 15) or 0
-    local resilienceBonus = Call(GetCombatRatingBonus, 15) or 0
-    Row(defense, "Resilience", Num(resilience),
-        GlobalTip("STAT_RESILIENCE_TOOLTIP",
+    local resilience = F.Call(GetCombatRating, 15) or 0
+    local resilienceBonus = F.Call(GetCombatRatingBonus, 15) or 0
+    Row(defense, "Resilience", F.Num(resilience),
+        F.GlobalTip("STAT_RESILIENCE_TOOLTIP",
             "Decreases chance to be critically hit by %.2f%%.\n" ..
             "Decreases damage taken from critical strikes by %.2f%%.\n" ..
             "Decreases all damage taken from players and their pets or minions by %.2f%%.",
@@ -1814,8 +1815,8 @@ local function BuildStats()
         -- Wild), red when reduced, white otherwise, the
         -- same Blizzard coloring as Base Stats/Armor.
         local base, effective, posBuff, negBuff =
-            Call(UnitResistance, "player", school)
-        Row(resist, resistNames[school], Num(effective),
+            F.Call(UnitResistance, "player", school)
+        Row(resist, resistNames[school], F.Num(effective),
             string.format("Reduces %s damage taken. %d resistance",
                 resistNames[school], effective or 0),
             BonusColor(base, effective, posBuff, negBuff),
@@ -1827,7 +1828,7 @@ end
 local statsChild, statsScroll
 local RefreshStats
 
-local function GetStatRow(index)
+function F.GetStatRow(index)
     if statRows[index] then return statRows[index] end
     local row = CreateFrame("Button", nil, statsChild)
     row:SetWidth(212)
@@ -1861,7 +1862,7 @@ end
 -- instead of truncating with "...": reset to the template
 -- font first (rows are reused), then step the size down
 -- until the text fits its column.
-local function FitStatText(fontString, template, maxWidth)
+function F.FitStatText(fontString, template, maxWidth)
     fontString:SetFontObject(template)
     local font, size, flags = fontString:GetFont()
     if not font or not size then return end
@@ -1873,8 +1874,8 @@ end
 
 RefreshStats = function()
     if not statsChild then return end
-    local sections = BuildStats()
-    local db = GetDB()
+    local sections = F.BuildStats()
+    local db = F.GetDB()
     if db.collapsed["Base Stats"] == nil and
         db.collapsed["Primary Attributes"] ~= nil then
         db.collapsed["Base Stats"] = db.collapsed["Primary Attributes"]
@@ -1884,7 +1885,7 @@ RefreshStats = function()
     local index = 0
     for _, section in ipairs(sections) do
         index = index + 1
-        local header = GetStatRow(index)
+        local header = F.GetStatRow(index)
         header:ClearAllPoints()
         header:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 6, y)
         header:SetHeight(24)
@@ -1893,7 +1894,7 @@ RefreshStats = function()
         header.label:ClearAllPoints()
         header.label:SetPoint("LEFT", 8, 0)
         header.label:SetText(section.title)
-        FitStatText(header.label, "GameFontNormal", 180)
+        F.FitStatText(header.label, "GameFontNormal", 180)
         header.label:SetTextColor(1, 0.82, 0.25)
         header.value:SetText("")
         local collapsed = db.collapsed[section.title]
@@ -1910,7 +1911,7 @@ RefreshStats = function()
         if not collapsed then
             for _, data in ipairs(section.rows) do
                 index = index + 1
-                local row = GetStatRow(index)
+                local row = F.GetStatRow(index)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 6, y)
                 row:SetHeight(20)
@@ -1926,11 +1927,11 @@ RefreshStats = function()
                     row.label:SetPoint("LEFT", 8, 0)
                 end
                 row.label:SetText(data.label)
-                FitStatText(row.label, "GameFontNormal",
+                F.FitStatText(row.label, "GameFontNormal",
                     data.icon and 84 or 104)
                 row.label:SetTextColor(0.92, 0.85, 0.65)
                 row.value:SetText(data.value)
-                FitStatText(row.value, "GameFontHighlightSmall", 92)
+                F.FitStatText(row.value, "GameFontHighlightSmall", 92)
                 if data.color then
                     row.value:SetTextColor(data.color[1], data.color[2],
                         data.color[3])
@@ -1970,7 +1971,7 @@ end
 
 local repChild, currencyChild
 
-local function GetListRow(pool, parent, index)
+function F.GetListRow(pool, parent, index)
     if pool[index] then return pool[index] end
     local row = CreateFrame("Button", nil, parent)
     row:SetWidth(212)
@@ -2016,7 +2017,7 @@ local STANDING_NAMES = {
     "Friendly", "Honored", "Revered", "Exalted",
 }
 
-local function RefreshReputation()
+function F.RefreshReputation()
     if not repChild then return end
     local y, index = -12, 0
     for i = 1, GetNumFactions() do
@@ -2024,7 +2025,7 @@ local function RefreshReputation()
             _, _, isHeader, isCollapsed = GetFactionInfo(i)
         if name then
             index = index + 1
-            local row = GetListRow(repRows, repChild, index)
+            local row = F.GetListRow(repRows, repChild, index)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", repChild, "TOPLEFT", 6, y)
             row.tooltipText = nil
@@ -2044,7 +2045,7 @@ local function RefreshReputation()
                     else
                         CollapseFactionHeader(factionIndex)
                     end
-                    RefreshReputation()
+                    F.RefreshReputation()
                 end)
             else
                 row:SetHeight(36)
@@ -2055,7 +2056,7 @@ local function RefreshReputation()
                 local standingName = STANDING_NAMES[standing] or ""
                 if barMax and barMax > barMin then
                     row.detail:SetText(standingName .. "  " ..
-                        FormatNum(barValue - barMin) .. " / " .. FormatNum(barMax - barMin))
+                        F.FormatNum(barValue - barMin) .. " / " .. F.FormatNum(barMax - barMin))
                 else
                     row.detail:SetText(standingName)
                 end
@@ -2070,12 +2071,12 @@ local function RefreshReputation()
     repChild:SetHeight(math.max(420, -y + 10))
 end
 
-local function RefreshCurrency()
+function F.RefreshCurrency()
     if not currencyChild then return end
     local y, index = -12, 0
     local function AddRow(label, value, header)
         index = index + 1
-        local row = GetListRow(currencyRows, currencyChild, index)
+        local row = F.GetListRow(currencyRows, currencyChild, index)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", currencyChild, "TOPLEFT", 6, y)
         row:SetHeight(22)
@@ -2096,7 +2097,7 @@ local function RefreshCurrency()
             -- Ancients Mark of Honor") nor large values
             -- (honor 46,802) truncate. Tooltip is the backup.
             local numericValue = tonumber(value)
-            local valueText = numericValue and FormatNum(numericValue)
+            local valueText = numericValue and F.FormatNum(numericValue)
                 or tostring(value)
             row.label:SetFontObject("GameFontHighlightSmall")
             local fontFile, _, fontFlags = row.label:GetFont()
@@ -2153,8 +2154,8 @@ end
 -- Blizzard Equipment Manager sets, or CharForever's own
 -- SavedVariables sets (per character, item link per slot).
 
-local function GetSets()
-    local db = GetDB()
+function F.GetSets()
+    local db = F.GetDB()
     if not db.sets then db.sets = {} end
     local key = (GetRealmName() or "?") .. "-" ..
         (UnitName("player") or "?")
@@ -2170,16 +2171,16 @@ end
 -- CreateEquipmentSet: SaveEquipmentSet creates or overwrites.
 -- If a client does provide CreateEquipmentSet it is used
 -- first, then SaveEquipmentSet captures the worn gear.
-local function UseEquipmentManager()
-    return GetDB().useEquipmentManager and true or false
+function F.UseEquipmentManager()
+    return F.GetDB().useEquipmentManager and true or false
 end
 
-local function BlizzardEquipmentManagerAvailable()
+function F.BlizzardEquipmentManagerAvailable()
     return type(GetNumEquipmentSets) == "function" and
         type(GetEquipmentSetInfo) == "function"
 end
 
-local function NormalizeSetIcon(icon)
+function F.NormalizeSetIcon(icon)
     if type(icon) == "number" then return icon end
     if type(icon) ~= "string" or icon == "" then
         return "Interface\\Icons\\INV_Chest_Chain_04"
@@ -2191,15 +2192,15 @@ local function NormalizeSetIcon(icon)
     return "Interface\\Icons\\" .. icon
 end
 
-local function TextureBaseName(texture)
+function F.TextureBaseName(texture)
     if type(texture) ~= "string" then return nil end
     local base = string.match(texture, "([^\\/:]+)$") or texture
     base = string.gsub(base, "%.[^%.]+$", "")
     return string.lower(base)
 end
 
-local function FindEquipmentSetIconIndex(texture)
-    local wanted = TextureBaseName(texture)
+function F.FindEquipmentSetIconIndex(texture)
+    local wanted = F.TextureBaseName(texture)
     if not wanted then return 1 end
     local count
     if type(GetNumMacroIcons) == "function" then
@@ -2209,7 +2210,7 @@ local function FindEquipmentSetIconIndex(texture)
     if count and type(GetMacroIconInfo) == "function" then
         for index = 1, count do
             local ok, icon = pcall(GetMacroIconInfo, index)
-            if ok and TextureBaseName(icon) == wanted then
+            if ok and F.TextureBaseName(icon) == wanted then
                 return index
             end
         end
@@ -2217,7 +2218,7 @@ local function FindEquipmentSetIconIndex(texture)
     if count and type(GetEquipmentSetIconInfo) == "function" then
         for index = 1, count do
             local ok, icon = pcall(GetEquipmentSetIconInfo, index)
-            if ok and TextureBaseName(icon) == wanted then
+            if ok and F.TextureBaseName(icon) == wanted then
                 return index
             end
         end
@@ -2225,7 +2226,7 @@ local function FindEquipmentSetIconIndex(texture)
     return 1
 end
 
-local function PreferredSetIconTexture()
+function F.PreferredSetIconTexture()
     for _, slot in ipairs({ 5, 1, 16, 3, 7 }) do
         local texture = GetInventoryItemTexture("player", slot)
         if texture then return texture end
@@ -2233,7 +2234,7 @@ local function PreferredSetIconTexture()
     return "Interface\\Icons\\INV_Chest_Chain_04"
 end
 
-local function BlizzardSetItemIDs(name)
+function F.BlizzardSetItemIDs(name)
     if type(GetEquipmentSetItemIDs) ~= "function" then
         return nil
     end
@@ -2242,8 +2243,8 @@ local function BlizzardSetItemIDs(name)
     return nil
 end
 
-local function BlizzardSetItemCount(name)
-    local ids = BlizzardSetItemIDs(name)
+function F.BlizzardSetItemCount(name)
+    local ids = F.BlizzardSetItemIDs(name)
     if not ids then return nil end
     local count = 0
     for slot = 1, 19 do
@@ -2254,9 +2255,9 @@ local function BlizzardSetItemCount(name)
     return count
 end
 
-local function BlizzardSetIsEquipped(name, isEquipped)
+function F.BlizzardSetIsEquipped(name, isEquipped)
     if isEquipped ~= nil then return isEquipped and true or false end
-    local ids = BlizzardSetItemIDs(name)
+    local ids = F.BlizzardSetItemIDs(name)
     if not ids or type(GetInventoryItemID) ~= "function" then
         return false
     end
@@ -2273,9 +2274,9 @@ local function BlizzardSetIsEquipped(name, isEquipped)
     return count > 0
 end
 
-local function GetBlizzardSets()
+function F.GetBlizzardSets()
     local sets = {}
-    if not BlizzardEquipmentManagerAvailable() then
+    if not F.BlizzardEquipmentManagerAvailable() then
         return sets
     end
     local ok, count = pcall(GetNumEquipmentSets)
@@ -2288,10 +2289,10 @@ local function GetBlizzardSets()
         if infoOk and type(name) == "string" and name ~= "" then
             table.insert(sets, {
                 name = name,
-                icon = NormalizeSetIcon(icon),
+                icon = F.NormalizeSetIcon(icon),
                 index = index,
                 source = "blizzard",
-                equipped = BlizzardSetIsEquipped(name, isEquipped),
+                equipped = F.BlizzardSetIsEquipped(name, isEquipped),
                 numItems = tonumber(numItems),
             })
         end
@@ -2302,12 +2303,12 @@ end
 -- The Sets panel shows one source at a time: Blizzard
 -- Equipment Manager sets when the toggle is on, otherwise
 -- CharForever's own SavedVariables sets.
-local function GetDisplayedSets()
-    if UseEquipmentManager() then
-        return GetBlizzardSets()
+function F.GetDisplayedSets()
+    if F.UseEquipmentManager() then
+        return F.GetBlizzardSets()
     end
     local displayed = {}
-    for index, set in ipairs(GetSets()) do
+    for index, set in ipairs(F.GetSets()) do
         table.insert(displayed, {
             name = set.name,
             icon = set.icon,
@@ -2320,55 +2321,55 @@ local function GetDisplayedSets()
     return displayed
 end
 
-local function GetSelectedSetIndex()
-    if UseEquipmentManager() then
+function F.GetSelectedSetIndex()
+    if F.UseEquipmentManager() then
         return selectedBlizzardSetIndex
     end
     return selectedSetIndex
 end
 
-local function SetSelectedSetIndex(index)
-    if UseEquipmentManager() then
+function F.SetSelectedSetIndex(index)
+    if F.UseEquipmentManager() then
         selectedBlizzardSetIndex = index
     else
         selectedSetIndex = index
     end
 end
 
-local function GetSelectedDisplayedSet()
-    local sets = GetDisplayedSets()
-    local index = GetSelectedSetIndex()
+function F.GetSelectedDisplayedSet()
+    local sets = F.GetDisplayedSets()
+    local index = F.GetSelectedSetIndex()
     return index and sets[index] or nil, sets
 end
 
-local function SelectDisplayedSetByName(name)
-    for index, set in ipairs(GetDisplayedSets()) do
+function F.SelectDisplayedSetByName(name)
+    for index, set in ipairs(F.GetDisplayedSets()) do
         if set.name == name then
-            SetSelectedSetIndex(index)
+            F.SetSelectedSetIndex(index)
             return true
         end
     end
     return false
 end
 
-local function CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
-    if not BlizzardEquipmentManagerAvailable() then
-        Print("Blizzard Equipment Manager is not available " ..
+function F.CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
+    if not F.BlizzardEquipmentManagerAvailable() then
+        F.Print("Blizzard Equipment Manager is not available " ..
             "on this client.")
         return false
     end
-    for _, set in ipairs(GetBlizzardSets()) do
+    for _, set in ipairs(F.GetBlizzardSets()) do
         if set.name == name then
-            SelectDisplayedSetByName(name)
-            Print("Equipment set already exists: " .. name ..
+            F.SelectDisplayedSetByName(name)
+            F.Print("Equipment set already exists: " .. name ..
                 " (use Save to overwrite it)")
-            if RefreshSets then RefreshSets() end
+            if F.RefreshSets then F.RefreshSets() end
             return false
         end
     end
     local iconIndex = chosenIconIndex or
-        FindEquipmentSetIconIndex(chosenIcon or
-            PreferredSetIconTexture())
+        F.FindEquipmentSetIconIndex(chosenIcon or
+            F.PreferredSetIconTexture())
     local created = false
     if type(CreateEquipmentSet) == "function" then
         local ok = pcall(CreateEquipmentSet, name, iconIndex)
@@ -2379,23 +2380,23 @@ local function CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
         created = created or ok
     end
     if not created then
-        Print("Could not create the Blizzard equipment set.")
+        F.Print("Could not create the Blizzard equipment set.")
         return false
     end
-    if not SelectDisplayedSetByName(name) then
-        Print("Could not create the Blizzard equipment set " ..
+    if not F.SelectDisplayedSetByName(name) then
+        F.Print("Could not create the Blizzard equipment set " ..
             "(set limit reached?)")
-        if RefreshSets then RefreshSets() end
+        if F.RefreshSets then F.RefreshSets() end
         return false
     end
-    Print("Equipment set saved: " .. name ..
+    F.Print("Equipment set saved: " .. name ..
         " (Blizzard Equipment Manager)")
-    if RefreshSets then RefreshSets() end
+    if F.RefreshSets then F.RefreshSets() end
     return true
 end
 
-local function SaveBlizzardSet(entry)
-    local iconIndex = FindEquipmentSetIconIndex(entry.icon)
+function F.SaveBlizzardSet(entry)
+    local iconIndex = F.FindEquipmentSetIconIndex(entry.icon)
     local saved = false
     if type(SaveEquipmentSet) == "function" then
         local ok = pcall(SaveEquipmentSet, entry.name, iconIndex)
@@ -2405,79 +2406,79 @@ local function SaveBlizzardSet(entry)
         saved = ok
     end
     if not saved then
-        Print("Could not save the Blizzard equipment set.")
+        F.Print("Could not save the Blizzard equipment set.")
         return false
     end
-    Print("Equipment set updated: " .. entry.name ..
+    F.Print("Equipment set updated: " .. entry.name ..
         " (Blizzard Equipment Manager)")
-    if RefreshSets then RefreshSets() end
+    if F.RefreshSets then F.RefreshSets() end
     return true
 end
 
-local function EquipBlizzardSet(entry)
+function F.EquipBlizzardSet(entry)
     if type(UseEquipmentSet) ~= "function" then
-        Print("Blizzard Equipment Manager is not available " ..
+        F.Print("Blizzard Equipment Manager is not available " ..
             "on this client.")
         return false
     end
     if InCombatLockdown() then
-        Print("Blizzard equipment sets cannot be equipped " ..
+        F.Print("Blizzard equipment sets cannot be equipped " ..
             "in combat.")
         return false
     end
     local ok, success = pcall(UseEquipmentSet, entry.name)
     if ok and success then
-        Print("Equipment set equipped: " .. entry.name)
+        F.Print("Equipment set equipped: " .. entry.name)
     else
-        Print("Could not equip set: " .. entry.name ..
+        F.Print("Could not equip set: " .. entry.name ..
             " (missing, locked or no bag space)")
     end
-    RefreshEquipment()
-    if RefreshModel then RefreshModel() end
-    if RefreshSets then RefreshSets() end
+    F.RefreshEquipment()
+    if F.RefreshModel then F.RefreshModel() end
+    if F.RefreshSets then F.RefreshSets() end
     return ok and success and true or false
 end
 
-local function RenameBlizzardSet(entry, newName)
+function F.RenameBlizzardSet(entry, newName)
     if type(RenameEquipmentSet) ~= "function" then
-        Print("Renaming Blizzard sets is not available " ..
+        F.Print("Renaming Blizzard sets is not available " ..
             "on this client.")
         return false
     end
     local ok = pcall(RenameEquipmentSet, entry.name, newName)
     if not ok then
-        Print("Could not rename the Blizzard equipment set.")
+        F.Print("Could not rename the Blizzard equipment set.")
         return false
     end
-    SelectDisplayedSetByName(newName)
-    if RefreshSets then RefreshSets() end
+    F.SelectDisplayedSetByName(newName)
+    if F.RefreshSets then F.RefreshSets() end
     return true
 end
 
-local function DeleteBlizzardSet(entry)
+function F.DeleteBlizzardSet(entry)
     if type(DeleteEquipmentSet) ~= "function" then
-        Print("Deleting Blizzard sets is not available " ..
+        F.Print("Deleting Blizzard sets is not available " ..
             "on this client.")
         return false
     end
     local ok = pcall(DeleteEquipmentSet, entry.name)
     if not ok then
-        Print("Could not delete the Blizzard equipment set.")
+        F.Print("Could not delete the Blizzard equipment set.")
         return false
     end
-    Print("Equipment set deleted: " .. entry.name ..
+    F.Print("Equipment set deleted: " .. entry.name ..
         " (Blizzard Equipment Manager)")
     selectedBlizzardSetIndex = nil
-    if RefreshSets then RefreshSets() end
+    if F.RefreshSets then F.RefreshSets() end
     return true
 end
 
-local function ItemIDFromLink(link)
+function F.ItemIDFromLink(link)
     if not link then return nil end
     return tonumber(string.match(link, "item:(%d+)"))
 end
 
-local function CaptureCurrentGear(set, chosenIcon)
+function F.CaptureCurrentGear(set, chosenIcon)
     set.items = {}
     set.icon = chosenIcon
     for slot = 1, 19 do
@@ -2504,47 +2505,47 @@ local function CaptureCurrentGear(set, chosenIcon)
     end
 end
 
-local function CreateNewSet(name, chosenIcon, chosenIconIndex)
+function F.CreateNewSet(name, chosenIcon, chosenIconIndex)
     if not name or string.trim(name) == "" then
-        name = "Set " .. (#GetDisplayedSets() + 1)
+        name = "Set " .. (#F.GetDisplayedSets() + 1)
     end
     name = string.sub(string.trim(name), 1, 16)
-    if UseEquipmentManager() then
-        CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
+    if F.UseEquipmentManager() then
+        F.CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
         return
     end
-    local sets = GetSets()
+    local sets = F.GetSets()
     local set = { name = name }
-    CaptureCurrentGear(set, chosenIcon)
+    F.CaptureCurrentGear(set, chosenIcon)
     table.insert(sets, set)
     selectedSetIndex = #sets
-    Print("Equipment set saved: " .. set.name)
-    if RefreshSets then RefreshSets() end
+    F.Print("Equipment set saved: " .. set.name)
+    if F.RefreshSets then F.RefreshSets() end
 end
 
-local function SaveSelectedSet()
-    if UseEquipmentManager() then
-        local entry = GetSelectedDisplayedSet()
+function F.SaveSelectedSet()
+    if F.UseEquipmentManager() then
+        local entry = F.GetSelectedDisplayedSet()
         if not entry then
-            ShowSetIconPicker()
+            F.ShowSetIconPicker()
             return
         end
-        SaveBlizzardSet(entry)
+        F.SaveBlizzardSet(entry)
         return
     end
-    local sets = GetSets()
+    local sets = F.GetSets()
     local set = selectedSetIndex and sets[selectedSetIndex]
     if not set then
-        ShowSetIconPicker()
+        F.ShowSetIconPicker()
         return
     end
-    CaptureCurrentGear(set, set.icon)
-    Print("Equipment set updated: " .. set.name)
-    if RefreshSets then RefreshSets() end
+    F.CaptureCurrentGear(set, set.icon)
+    F.Print("Equipment set updated: " .. set.name)
+    if F.RefreshSets then F.RefreshSets() end
 end
 
-local function FindBagItem(link)
-    local wantedID = ItemIDFromLink(link)
+function F.FindBagItem(link)
+    local wantedID = F.ItemIDFromLink(link)
     local idMatchBag, idMatchSlot
     for bag = 0, 4 do
         for bagSlot = 1, GetContainerNumSlots(bag) do
@@ -2553,7 +2554,7 @@ local function FindBagItem(link)
                 if bagLink == link then
                     return bag, bagSlot
                 elseif wantedID and
-                    ItemIDFromLink(bagLink) == wantedID and
+                    F.ItemIDFromLink(bagLink) == wantedID and
                     not idMatchBag then
                     idMatchBag, idMatchSlot = bag, bagSlot
                 end
@@ -2563,7 +2564,7 @@ local function FindBagItem(link)
     return idMatchBag, idMatchSlot
 end
 
-local function UnequipSlot(slot)
+function F.UnequipSlot(slot)
     if not GetInventoryItemTexture("player", slot) then return true end
     PickupInventoryItem(slot)
     if not CursorHasItem() then return false end
@@ -2581,20 +2582,20 @@ local function UnequipSlot(slot)
     return true
 end
 
-local function EquipSelectedSet()
-    if UseEquipmentManager() then
-        local entry = GetSelectedDisplayedSet()
+function F.EquipSelectedSet()
+    if F.UseEquipmentManager() then
+        local entry = F.GetSelectedDisplayedSet()
         if not entry then
-            Print("Select an equipment set first.")
+            F.Print("Select an equipment set first.")
             return
         end
-        EquipBlizzardSet(entry)
+        F.EquipBlizzardSet(entry)
         return
     end
-    local sets = GetSets()
+    local sets = F.GetSets()
     local set = selectedSetIndex and sets[selectedSetIndex]
     if not set then
-        Print("Select an equipment set first.")
+        F.Print("Select an equipment set first.")
         return
     end
     local inCombat = InCombatLockdown()
@@ -2610,7 +2611,7 @@ local function EquipSelectedSet()
     for slot = 1, 19 do
         if not Wanted(slot) and Allowed(slot) and
             GetInventoryItemTexture("player", slot) then
-            if not UnequipSlot(slot) then
+            if not F.UnequipSlot(slot) then
                 table.insert(missing,
                     "No bag space to unequip " ..
                     (SLOT_NAMES[slot] or slot))
@@ -2626,7 +2627,7 @@ local function EquipSelectedSet()
         if link and Allowed(slot) then
             local current = GetInventoryItemLink("player", slot)
             if current ~= link then
-                local bag, bagSlot = FindBagItem(link)
+                local bag, bagSlot = F.FindBagItem(link)
                 if bag then
                     PickupContainerItem(bag, bagSlot)
                     if CursorHasItem() then
@@ -2655,8 +2656,8 @@ local function EquipSelectedSet()
                         end
                     end
                     if not swapped and
-                        ItemIDFromLink(current) ~=
-                        ItemIDFromLink(link) then
+                        F.ItemIDFromLink(current) ~=
+                        F.ItemIDFromLink(link) then
                         local name = GetItemInfo(link) or
                             string.match(link, "%[(.-)%]") or link
                         table.insert(missing, name)
@@ -2666,39 +2667,39 @@ local function EquipSelectedSet()
         end
     end
     if inCombat then
-        Print("In combat only weapons were swapped for set: " ..
+        F.Print("In combat only weapons were swapped for set: " ..
             set.name)
     else
-        Print("Equipment set equipped: " .. set.name)
+        F.Print("Equipment set equipped: " .. set.name)
     end
     if #missing > 0 then
-        Print("Missing from your bags: " ..
+        F.Print("Missing from your bags: " ..
             table.concat(missing, ", "))
     end
-    RefreshEquipment()
-    if RefreshModel then RefreshModel() end
-    if RefreshSets then RefreshSets() end
+    F.RefreshEquipment()
+    if F.RefreshModel then F.RefreshModel() end
+    if F.RefreshSets then F.RefreshSets() end
 end
 
-local function RenameSelectedSet(newName)
+function F.RenameSelectedSet(newName)
     newName = string.trim(newName or "")
     if newName == "" then return end
-    local entry = GetSelectedDisplayedSet()
+    local entry = F.GetSelectedDisplayedSet()
     if not entry then return end
     if entry.source == "blizzard" then
         if newName ~= entry.name then
-            for _, set in ipairs(GetDisplayedSets()) do
+            for _, set in ipairs(F.GetDisplayedSets()) do
                 if set.name == newName then
-                    Print("Equipment set already exists: " ..
+                    F.Print("Equipment set already exists: " ..
                         newName)
                     return
                 end
             end
         end
-        RenameBlizzardSet(entry, newName)
+        F.RenameBlizzardSet(entry, newName)
     elseif entry.set then
         entry.set.name = newName
-        if RefreshSets then RefreshSets() end
+        if F.RefreshSets then F.RefreshSets() end
     end
 end
 
@@ -2709,16 +2710,16 @@ StaticPopupDialogs["CHARFOREVER_RENAME_SET"] = {
     hasEditBox = 1,
     maxLetters = 16,
     OnShow = function(self)
-        local entry = GetSelectedDisplayedSet()
+        local entry = F.GetSelectedDisplayedSet()
         self.editBox:SetText(entry and entry.name or "")
         self.editBox:HighlightText()
         self.editBox:SetFocus()
     end,
     OnAccept = function(self)
-        RenameSelectedSet(self.editBox:GetText())
+        F.RenameSelectedSet(self.editBox:GetText())
     end,
     EditBoxOnEnterPressed = function(self)
-        RenameSelectedSet(self:GetText())
+        F.RenameSelectedSet(self:GetText())
         self:GetParent():Hide()
     end,
     EditBoxOnEscapePressed = function(self)
@@ -2734,19 +2735,19 @@ StaticPopupDialogs["CHARFOREVER_DELETE_SET"] = {
     button1 = YES,
     button2 = NO,
     OnAccept = function()
-        local entry = GetSelectedDisplayedSet()
+        local entry = F.GetSelectedDisplayedSet()
         if not entry then return end
         if entry.source == "blizzard" then
-            DeleteBlizzardSet(entry)
+            F.DeleteBlizzardSet(entry)
             return
         end
-        local sets = GetSets()
+        local sets = F.GetSets()
         if selectedSetIndex and sets[selectedSetIndex] then
-            Print("Equipment set deleted: " ..
+            F.Print("Equipment set deleted: " ..
                 sets[selectedSetIndex].name)
             table.remove(sets, selectedSetIndex)
             selectedSetIndex = nil
-            if RefreshSets then RefreshSets() end
+            if F.RefreshSets then F.RefreshSets() end
         end
     end,
     timeout = 0,
@@ -2756,7 +2757,7 @@ StaticPopupDialogs["CHARFOREVER_DELETE_SET"] = {
 
 -- Window ---------------------------------------------------
 
-local function RefreshHeader()
+function F.RefreshHeader()
     local name = UnitName("player") or ""
     local className = UnitClass("player") or ""
     local raceName = UnitRace("player") or ""
@@ -2771,7 +2772,7 @@ local function RefreshHeader()
     end
 end
 
-RefreshModel = function()
+F.RefreshModel = function()
     if model then
         model:ClearModel()
         model:SetUnit("player")
@@ -2781,38 +2782,38 @@ RefreshModel = function()
     end
 end
 
-local function RefreshAll()
-    RefreshHeader()
-    RefreshEquipment()
+function F.RefreshAll()
+    F.RefreshHeader()
+    F.RefreshEquipment()
     RefreshStats()
-    if currentTab == "reputation" then RefreshReputation() end
-    if currentTab == "currency" then RefreshCurrency() end
-    if currentTab == "sets" and RefreshSets then RefreshSets() end
-    if currentTab == "titles" and RefreshTitles then
-        RefreshTitles()
+    if currentTab == "reputation" then F.RefreshReputation() end
+    if currentTab == "currency" then F.RefreshCurrency() end
+    if currentTab == "sets" and F.RefreshSets then F.RefreshSets() end
+    if currentTab == "titles" and F.RefreshTitles then
+        F.RefreshTitles()
     end
-    if currentTab == "skills" and RefreshSkills then
-        RefreshSkills()
+    if currentTab == "skills" and F.RefreshSkills then
+        F.RefreshSkills()
     end
-    if currentTab == "pets" and RefreshPets then
-        RefreshPets()
+    if currentTab == "pets" and F.RefreshPets then
+        F.RefreshPets()
     end
 end
 
-local function SelectTab(tab, keepSidePanel)
+function F.SelectTab(tab, keepSidePanel)
     currentTab = tab
-    GetDB().tab = tab
-    if not keepSidePanel and not GetDB().sidePanelOpen then
+    F.GetDB().tab = tab
+    if not keepSidePanel and not F.GetDB().sidePanelOpen then
         -- Explicitly opening a tab expands the side panel;
         -- in combat the resize is queued (secure children).
         if InCombatLockdown() then
             pendingSidePanelOpen = true
-        elseif ApplySidePanel then
-            ApplySidePanel(true)
+        elseif F.ApplySidePanel then
+            F.ApplySidePanel(true)
         end
     end
     for key, panel in pairs(panels) do
-        if key == tab and GetDB().sidePanelOpen then
+        if key == tab and F.GetDB().sidePanelOpen then
             panel:Show()
         else
             panel:Hide()
@@ -2827,7 +2828,7 @@ local function SelectTab(tab, keepSidePanel)
             button:SetBackdropColor(0.08, 0.06, 0.04, 1)
         end
     end
-    RefreshAll()
+    F.RefreshAll()
 end
 
 -- Expand/collapse arrow at the top right, under the close
@@ -2836,9 +2837,9 @@ end
 -- closed and the window is narrow, "<" when it is open and
 -- the window is
 -- wide. State is remembered in SavedVariables.
-ApplySidePanel = function(open)
+F.ApplySidePanel = function(open)
     if not frame then return end
-    GetDB().sidePanelOpen = open
+    F.GetDB().sidePanelOpen = open
     frame:SetWidth(open and 700 or 424)
     for _, button in pairs(tabButtons) do
         if open then button:Show() else button:Hide() end
@@ -2873,40 +2874,40 @@ ApplySidePanel = function(open)
     end
 end
 
-local function ToggleSidePanel()
+function F.ToggleSidePanel()
     local target
     if pendingSidePanelOpen ~= nil then
         target = not pendingSidePanelOpen
     else
-        target = not GetDB().sidePanelOpen
+        target = not F.GetDB().sidePanelOpen
     end
     if InCombatLockdown() then
         -- Resizing a window with secure trinket buttons is
         -- protected in combat, so queue it like open/close.
-        if target == GetDB().sidePanelOpen then
+        if target == F.GetDB().sidePanelOpen then
             pendingSidePanelOpen = nil
-            Print("CharForever side panel will stay " ..
+            F.Print("CharForever side panel will stay " ..
                 (target and "open." or "closed."))
         else
             pendingSidePanelOpen = target
-            Print("CharForever side panel will " ..
+            F.Print("CharForever side panel will " ..
                 (target and "expand" or "collapse") ..
                 " when combat ends.")
         end
         return
     end
     pendingSidePanelOpen = nil
-    ApplySidePanel(target)
+    F.ApplySidePanel(target)
 end
 
 local scrollCounter = 0
-local function CreateScrollPanel(parent, x, y, width, height)
+function F.CreateScrollPanel(parent, x, y, width, height)
     scrollCounter = scrollCounter + 1
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     panel:SetWidth(width)
     panel:SetHeight(height)
-    ApplyPanelSkin(panel)
+    F.ApplyPanelSkin(panel)
     local scroll = CreateFrame("ScrollFrame",
         "CharForeverScroll" .. scrollCounter, panel,
         "UIPanelScrollFrameTemplate")
@@ -2930,7 +2931,7 @@ end
 -- Equipment Sets panel: title bar, Use Equipment Manager
 -- toggle, set icons, then New Set / Equip / Save / Rename /
 -- Delete, like Forever.
-local function CreateSetButton(parent, text, x, y, width, onClick)
+function F.CreateSetButton(parent, text, x, y, width, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetWidth(width)
     button:SetHeight(28)
@@ -2985,7 +2986,7 @@ local function CreateSetButton(parent, text, x, y, width, onClick)
     return button
 end
 
-local function GetSetIconButton(index)
+function F.GetSetIconButton(index)
     if setIconButtons[index] then return setIconButtons[index] end
     local button = CreateFrame("Button", nil, setsChild)
     button:SetWidth(44)
@@ -3014,11 +3015,11 @@ local function GetSetIconButton(index)
     button.label:SetJustifyH("CENTER")
     button.label:SetTextColor(0.92, 0.85, 0.65)
     button:SetScript("OnClick", function(self)
-        SetSelectedSetIndex(self.setIndex)
-        RefreshSets()
+        F.SetSelectedSetIndex(self.setIndex)
+        F.RefreshSets()
     end)
     button:SetScript("OnEnter", function(self)
-        local set = GetDisplayedSets()[self.setIndex]
+        local set = F.GetDisplayedSets()[self.setIndex]
         if not set then return end
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         if set.source == "blizzard" and
@@ -3038,7 +3039,7 @@ local function GetSetIconButton(index)
         end
         GameTooltip:SetText(set.name, 1, 0.82, 0.25)
         if set.source == "blizzard" then
-            local ids = BlizzardSetItemIDs(set.name)
+            local ids = F.BlizzardSetItemIDs(set.name)
             if ids then
                 for slot = 1, 19 do
                     local itemID = ids[slot]
@@ -3079,13 +3080,13 @@ local function GetSetIconButton(index)
     return button
 end
 
-RefreshSets = function()
+F.RefreshSets = function()
     if not setsChild then return end
     if equipmentManagerCheck then
-        local available = BlizzardEquipmentManagerAvailable()
+        local available = F.BlizzardEquipmentManagerAvailable()
         equipmentManagerCheck.check:SetText(
-            UseEquipmentManager() and "x" or "")
-        if available or UseEquipmentManager() then
+            F.UseEquipmentManager() and "x" or "")
+        if available or F.UseEquipmentManager() then
             equipmentManagerCheck.label:SetTextColor(0.92, 0.85, 0.65)
             equipmentManagerCheck:SetAlpha(1)
         else
@@ -3093,18 +3094,18 @@ RefreshSets = function()
             equipmentManagerCheck:SetAlpha(0.65)
         end
     end
-    local sets = GetDisplayedSets()
-    local selectedIndex = GetSelectedSetIndex()
+    local sets = F.GetDisplayedSets()
+    local selectedIndex = F.GetSelectedSetIndex()
     if selectedIndex and not sets[selectedIndex] then
         selectedIndex = nil
-        SetSelectedSetIndex(nil)
+        F.SetSelectedSetIndex(nil)
     end
     if not selectedIndex and #sets > 0 then
         selectedIndex = 1
-        SetSelectedSetIndex(1)
+        F.SetSelectedSetIndex(1)
     end
     for index, set in ipairs(sets) do
-        local button = GetSetIconButton(index)
+        local button = F.GetSetIconButton(index)
         button.setIndex = index
         local column = (index - 1) % 5
         local row = math.floor((index - 1) / 5)
@@ -3136,8 +3137,8 @@ RefreshSets = function()
     setsChild:SetHeight(math.max(212, rows * 66 + 16))
     if setsEmptyText then
         if #sets == 0 then
-            if UseEquipmentManager() then
-                if BlizzardEquipmentManagerAvailable() then
+            if F.UseEquipmentManager() then
+                if F.BlizzardEquipmentManagerAvailable() then
                     setsEmptyText:SetText(
                         "No Blizzard equipment sets yet. " ..
                         "Equip your gear, then click New Set " ..
@@ -3165,7 +3166,7 @@ RefreshSets = function()
             local count
             if set.source == "blizzard" then
                 count = set.numItems or
-                    BlizzardSetItemCount(set.name)
+                    F.BlizzardSetItemCount(set.name)
             else
                 count = 0
                 for slot = 1, 19 do
@@ -3191,12 +3192,12 @@ RefreshSets = function()
     end
 end
 
-local function CreateSetsPanel(parent)
+function F.CreateSetsPanel(parent)
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 424, -80)
     panel:SetWidth(264)
     panel:SetHeight(428)
-    ApplyPanelSkin(panel)
+    F.ApplyPanelSkin(panel)
 
     -- Title bar across the top of the panel, like Forever.
     local titleBar = CreateFrame("Frame", nil, panel)
@@ -3257,10 +3258,10 @@ local function CreateSetsPanel(parent)
     equipmentManagerCheck.label:SetText("Use Equipment Manager")
     equipmentManagerCheck.label:SetTextColor(0.92, 0.85, 0.65)
     equipmentManagerCheck:SetScript("OnClick", function()
-        local db = GetDB()
+        local db = F.GetDB()
         if not db.useEquipmentManager and
-            not BlizzardEquipmentManagerAvailable() then
-            Print("Blizzard Equipment Manager is not " ..
+            not F.BlizzardEquipmentManagerAvailable() then
+            F.Print("Blizzard Equipment Manager is not " ..
                 "available on this client.")
             return
         end
@@ -3269,7 +3270,7 @@ local function CreateSetsPanel(parent)
             type(SetCVar) == "function" then
             pcall(SetCVar, "equipmentManager", "1")
         end
-        RefreshSets()
+        F.RefreshSets()
     end)
     equipmentManagerCheck:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -3316,31 +3317,31 @@ local function CreateSetsPanel(parent)
     selectedSetText:SetJustifyH("CENTER")
     selectedSetText:SetTextColor(1, 0.82, 0.25)
 
-    local newButton = CreateSetButton(panel, "+  New Set",
+    local newButton = F.CreateSetButton(panel, "+  New Set",
         16, -316, 232, function()
-            ShowSetIconPicker()
+            F.ShowSetIconPicker()
         end)
     newButton.label:SetTextColor(0.2, 1, 0.2)
 
-    CreateSetButton(panel, "Equip", 16, -352, 112, function()
-        EquipSelectedSet()
+    F.CreateSetButton(panel, "Equip", 16, -352, 112, function()
+        F.EquipSelectedSet()
     end)
-    CreateSetButton(panel, "Save", 136, -352, 112, function()
-        SaveSelectedSet()
+    F.CreateSetButton(panel, "Save", 136, -352, 112, function()
+        F.SaveSelectedSet()
     end)
-    CreateSetButton(panel, "Rename", 16, -388, 112, function()
-        if GetSelectedDisplayedSet() then
+    F.CreateSetButton(panel, "Rename", 16, -388, 112, function()
+        if F.GetSelectedDisplayedSet() then
             StaticPopup_Show("CHARFOREVER_RENAME_SET")
         else
-            Print("Select an equipment set first.")
+            F.Print("Select an equipment set first.")
         end
     end)
-    CreateSetButton(panel, "Delete", 136, -388, 112, function()
-        local set = GetSelectedDisplayedSet()
+    F.CreateSetButton(panel, "Delete", 136, -388, 112, function()
+        local set = F.GetSelectedDisplayedSet()
         if set then
             StaticPopup_Show("CHARFOREVER_DELETE_SET", set.name)
         else
-            Print("Select an equipment set first.")
+            F.Print("Select an equipment set first.")
         end
     end)
     return panel
@@ -3390,13 +3391,13 @@ local pickerSelectedTexture, pickerSelectedIndex
 local pickerRestoreTimer, pickerRestoreAt
 local PICKER_COLS, PICKER_ROWS = 10, 8
 
-local function BuildSetIconList()
+function F.BuildSetIconList()
     if setIconList then return setIconList end
     local icons, seen = {}, {}
     local function AddIcon(texture, index)
         if texture == nil or texture == "" then return end
-        local normalized = NormalizeSetIcon(texture)
-        local key = TextureBaseName(normalized) or
+        local normalized = F.NormalizeSetIcon(texture)
+        local key = F.TextureBaseName(normalized) or
             tostring(normalized)
         if seen[key] then return end
         seen[key] = true
@@ -3437,9 +3438,9 @@ local function BuildSetIconList()
     return icons
 end
 
-local function PickerFilteredIcons()
+function F.PickerFilteredIcons()
     local filtered = {}
-    for _, entry in ipairs(BuildSetIconList()) do
+    for _, entry in ipairs(F.BuildSetIconList()) do
         local base = entry.base or ""
         local show = pickerCategory == "all" or
             (pickerCategory == "equipment" and
@@ -3456,16 +3457,16 @@ local function PickerFilteredIcons()
     return filtered
 end
 
-local function RefreshPickerPreview()
+function F.RefreshPickerPreview()
     if not pickerPreview then return end
     pickerPreview:SetTexture(pickerSelectedTexture or
         "Interface\\Icons\\INV_Misc_QuestionMark")
     pickerPreview:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 end
 
-local function RefreshPickerGrid()
+function F.RefreshPickerGrid()
     if not pickerFrame or not pickerButtons then return end
-    local icons = PickerFilteredIcons()
+    local icons = F.PickerFilteredIcons()
     local rows = math.ceil(#icons / PICKER_COLS)
     local maxRow = math.max(0, rows - PICKER_ROWS)
     if pickerScrollRow > maxRow then pickerScrollRow = maxRow end
@@ -3499,10 +3500,10 @@ local function RefreshPickerGrid()
             button:Hide()
         end
     end
-    RefreshPickerPreview()
+    F.RefreshPickerPreview()
 end
 
-local function CreateSetIconPicker()
+function F.CreateSetIconPicker()
     if pickerFrame then return pickerFrame end
     local picker = CreateFrame("Frame",
         "CharForeverSetIconPicker", UIParent)
@@ -3521,7 +3522,7 @@ local function CreateSetIconPicker()
     picker:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
     end)
-    ApplyWindowSkin(picker)
+    F.ApplyWindowSkin(picker)
     if UISpecialFrames then
         table.insert(UISpecialFrames, "CharForeverSetIconPicker")
     end
@@ -3532,7 +3533,7 @@ local function CreateSetIconPicker()
     title:SetTextColor(1, 0.82, 0.25)
     title:SetText("New Equipment Set")
 
-    CreateCloseButton(picker, function() picker:Hide() end)
+    F.CreateCloseButton(picker, function() picker:Hide() end)
 
     local nameLabel = picker:CreateFontString(nil, "OVERLAY",
         "GameFontNormal")
@@ -3595,7 +3596,7 @@ local function CreateSetIconPicker()
     selectLabel:SetTextColor(0.92, 0.85, 0.65)
     selectLabel:SetText("Select an icon:")
 
-    pickerCategoryButton = CreateSetButton(picker, "All icons",
+    pickerCategoryButton = F.CreateSetButton(picker, "All icons",
         300, -104, 132, function()
             if pickerCategory == "all" then
                 pickerCategory = "equipment"
@@ -3611,18 +3612,18 @@ local function CreateSetIconPicker()
                 pickerCategoryButton.label:SetText("All icons")
             end
             pickerScrollRow = 0
-            RefreshPickerGrid()
+            F.RefreshPickerGrid()
         end)
 
     local grid = CreateFrame("Frame", nil, picker)
     grid:SetPoint("TOPLEFT", picker, "TOPLEFT", 12, -140)
     grid:SetWidth(424)
     grid:SetHeight(332)
-    ApplyPanelSkin(grid)
+    F.ApplyPanelSkin(grid)
     grid:EnableMouseWheel(true)
     grid:SetScript("OnMouseWheel", function(_, delta)
         pickerScrollRow = pickerScrollRow - delta
-        RefreshPickerGrid()
+        F.RefreshPickerGrid()
     end)
 
     if not pickerButtons then pickerButtons = {} end
@@ -3649,7 +3650,7 @@ local function CreateSetIconPicker()
             if not self.entry then return end
             pickerSelectedTexture = self.entry.texture
             pickerSelectedIndex = self.entry.index
-            RefreshPickerGrid()
+            F.RefreshPickerGrid()
         end)
         button:SetScript("OnEnter", function(self)
             if self.entry and self.entry.texture ~=
@@ -3658,7 +3659,7 @@ local function CreateSetIconPicker()
             end
         end)
         button:SetScript("OnLeave", function()
-            RefreshPickerGrid()
+            F.RefreshPickerGrid()
         end)
         pickerButtons[slot] = button
     end
@@ -3682,21 +3683,21 @@ local function CreateSetIconPicker()
         local row = math.floor(value + 0.5)
         if row ~= pickerScrollRow then
             pickerScrollRow = row
-            RefreshPickerGrid()
+            F.RefreshPickerGrid()
         end
     end)
 
     function picker:Accept()
         local name = pickerNameBox:GetText() or ""
         picker:Hide()
-        CreateNewSet(name, pickerSelectedTexture,
+        F.CreateNewSet(name, pickerSelectedTexture,
             pickerSelectedIndex)
     end
 
-    CreateSetButton(picker, "Ok", 228, -492, 96, function()
+    F.CreateSetButton(picker, "Ok", 228, -492, 96, function()
         picker:Accept()
     end)
-    local cancel = CreateSetButton(picker, "Cancel",
+    local cancel = F.CreateSetButton(picker, "Cancel",
         336, -492, 96, function()
             picker:Hide()
         end)
@@ -3752,8 +3753,8 @@ local function CreateSetIconPicker()
     return picker
 end
 
-ShowSetIconPicker = function()
-    local picker = CreateSetIconPicker()
+F.ShowSetIconPicker = function()
+    local picker = F.CreateSetIconPicker()
     pickerCategory = "all"
     if pickerCategoryButton then
         pickerCategoryButton.label:SetText("All icons")
@@ -3761,10 +3762,10 @@ ShowSetIconPicker = function()
     pickerScrollRow = 0
     -- Start from the worn gear icon, like before, and
     -- highlight it in the grid when it is in the list.
-    pickerSelectedTexture = PreferredSetIconTexture()
+    pickerSelectedTexture = F.PreferredSetIconTexture()
     pickerSelectedIndex = nil
-    local wanted = TextureBaseName(pickerSelectedTexture)
-    for index, entry in ipairs(BuildSetIconList()) do
+    local wanted = F.TextureBaseName(pickerSelectedTexture)
+    for index, entry in ipairs(F.BuildSetIconList()) do
         if entry.base == wanted then
             pickerSelectedTexture = entry.texture
             pickerSelectedIndex = entry.index
@@ -3773,11 +3774,11 @@ ShowSetIconPicker = function()
             break
         end
     end
-    pickerNameBox:SetText("Set " .. (#GetDisplayedSets() + 1))
+    pickerNameBox:SetText("Set " .. (#F.GetDisplayedSets() + 1))
     pickerNameBox:HighlightText()
     picker:Show()
     pickerNameBox:SetFocus()
-    RefreshPickerGrid()
+    F.RefreshPickerGrid()
 end
 
 
@@ -3787,7 +3788,7 @@ end
 -- are guarded; IsTitleKnown returns 1/0 on 3.3.5 (0 is
 -- truthy in Lua, so it is checked explicitly).
 
-local function CurrentTitleID()
+function F.CurrentTitleID()
     if type(GetCurrentTitle) ~= "function" then return -1 end
     local ok, id = pcall(GetCurrentTitle)
     id = ok and tonumber(id) or -1
@@ -3795,7 +3796,7 @@ local function CurrentTitleID()
     return id
 end
 
-local function FormatTitleName(titleID)
+function F.FormatTitleName(titleID)
     if not titleID or titleID <= 0 then return "None" end
     if type(GetTitleName) ~= "function" then return nil end
     local ok, name = pcall(GetTitleName, titleID)
@@ -3809,7 +3810,7 @@ local function FormatTitleName(titleID)
     return string.trim(name)
 end
 
-local function GetKnownTitles()
+function F.GetKnownTitles()
     local titles = {}
     if type(GetNumTitles) ~= "function" or
         type(IsTitleKnown) ~= "function" or
@@ -3823,7 +3824,7 @@ local function GetKnownTitles()
     for titleID = 1, maxID do
         local knownOk, known = pcall(IsTitleKnown, titleID)
         if knownOk and (known == true or known == 1) then
-            local name = FormatTitleName(titleID)
+            local name = F.FormatTitleName(titleID)
             if name and name ~= "None" then
                 table.insert(titles,
                     { id = titleID, name = name })
@@ -3839,7 +3840,7 @@ local function GetKnownTitles()
     return titles
 end
 
-local function GetTitleRow(index)
+function F.GetTitleRow(index)
     if titleRows[index] then return titleRows[index] end
     local button = CreateFrame("Button", nil, titlesChild)
     button:SetWidth(212)
@@ -3865,42 +3866,42 @@ local function GetTitleRow(index)
     button.tag:SetTextColor(0.2, 1, 0.2)
     button:SetScript("OnClick", function(self)
         if type(SetCurrentTitle) ~= "function" then
-            Print("Titles are not available on this client.")
+            F.Print("Titles are not available on this client.")
             return
         end
         local ok = pcall(SetCurrentTitle, self.titleID)
         if not ok then
-            Print("Could not set that title.")
+            F.Print("Could not set that title.")
             return
         end
         if self.titleID and self.titleID > 0 then
-            Print("Title set: " .. self.titleName)
+            F.Print("Title set: " .. self.titleName)
         else
-            Print("Title cleared.")
+            F.Print("Title cleared.")
         end
-        RefreshTitles()
-        RefreshHeader()
+        F.RefreshTitles()
+        F.RefreshHeader()
     end)
     button:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
     end)
     button:SetScript("OnLeave", function()
-        RefreshTitles()
+        F.RefreshTitles()
     end)
     titleRows[index] = button
     return button
 end
 
-RefreshTitles = function()
+F.RefreshTitles = function()
     if not titlesChild then return end
-    local known = GetKnownTitles()
-    local currentID = CurrentTitleID()
+    local known = F.GetKnownTitles()
+    local currentID = F.CurrentTitleID()
     local entries = { { id = -1, name = "None" } }
     for _, title in ipairs(known) do
         table.insert(entries, title)
     end
     for index, entry in ipairs(entries) do
-        local button = GetTitleRow(index)
+        local button = F.GetTitleRow(index)
         button.titleID = entry.id
         button.titleName = entry.name
         button:ClearAllPoints()
@@ -3929,18 +3930,18 @@ RefreshTitles = function()
         else titlesEmptyText:Hide() end
     end
     if currentTitleText then
-        local currentName = FormatTitleName(currentID) or "None"
+        local currentName = F.FormatTitleName(currentID) or "None"
         currentTitleText:SetText("Current: " .. currentName ..
             "  (" .. #known .. " known)")
     end
 end
 
-local function CreateTitlesPanel(parent)
+function F.CreateTitlesPanel(parent)
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 424, -80)
     panel:SetWidth(264)
     panel:SetHeight(428)
-    ApplyPanelSkin(panel)
+    F.ApplyPanelSkin(panel)
 
     local titleBar = CreateFrame("Frame", nil, panel)
     titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
@@ -4013,13 +4014,13 @@ local skillsChild, skillsSummaryText
 local petButtons, petHeaders = {}, {}
 local petsChild, petsSummaryText
 
-local function CreateSideListPanel(parent, titleTextValue, icon,
+function F.CreateSideListPanel(parent, titleTextValue, icon,
     scrollName, scrollTop)
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 424, -80)
     panel:SetWidth(264)
     panel:SetHeight(428)
-    ApplyPanelSkin(panel)
+    F.ApplyPanelSkin(panel)
 
     local titleBar = CreateFrame("Frame", nil, panel)
     titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
@@ -4072,7 +4073,7 @@ local function CreateSideListPanel(parent, titleTextValue, icon,
     return panel, child, summary
 end
 
-local function SkillRankTitle(maxRank, headerName)
+function F.SkillRankTitle(maxRank, headerName)
     if not headerName or
         not (string.find(headerName, "Profession", 1, true) or
             string.find(headerName, "Profiss", 1, true) or
@@ -4089,7 +4090,7 @@ local function SkillRankTitle(maxRank, headerName)
     return nil
 end
 
-local function GetSkillRow(index)
+function F.GetSkillRow(index)
     if skillRows[index] then return skillRows[index] end
     local row = CreateFrame("Button", nil, skillsChild)
     row:SetWidth(212)
@@ -4145,13 +4146,13 @@ local function GetSkillRow(index)
         if GameTooltip:GetOwner() == self then
             GameTooltip:Hide()
         end
-        if RefreshSkills then RefreshSkills() end
+        if F.RefreshSkills then F.RefreshSkills() end
     end)
     skillRows[index] = row
     return row
 end
 
-RefreshSkills = function()
+F.RefreshSkills = function()
     if not skillsChild then return end
     if type(GetNumSkillLines) ~= "function" or
         type(GetSkillLineInfo) ~= "function" then
@@ -4174,7 +4175,7 @@ RefreshSkills = function()
             pcall(GetSkillLineInfo, i)
         if ok and name then
             index = index + 1
-            local row = GetSkillRow(index)
+            local row = F.GetSkillRow(index)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", skillsChild, "TOPLEFT", 6, y)
             row.tooltipTitle = nil
@@ -4199,7 +4200,7 @@ RefreshSkills = function()
                     elseif type(ExpandSkillHeader) == "function" then
                         pcall(ExpandSkillHeader, skillIndex)
                     end
-                    RefreshSkills()
+                    F.RefreshSkills()
                 end)
                 y = y - 25
             else
@@ -4233,7 +4234,7 @@ RefreshSkills = function()
                     row.value:SetTextColor(1, 1, 1)
                 end
 
-                local detail = SkillRankTitle(maxRank, currentHeader)
+                local detail = F.SkillRankTitle(maxRank, currentHeader)
                 if isMaxed then
                     detail = detail and (detail .. " - Maxed") or "Maxed"
                 elseif maxRank > 0 then
@@ -4294,8 +4295,8 @@ RefreshSkills = function()
     end
 end
 
-local function CreateSkillsPanel(parent)
-    local panel, child, summary = CreateSideListPanel(parent,
+function F.CreateSkillsPanel(parent)
+    local panel, child, summary = F.CreateSideListPanel(parent,
         "Skills", "Interface\\Icons\\Trade_Engineering",
         "CharForeverSkillsScroll", -74)
     skillsChild = child
@@ -4303,7 +4304,7 @@ local function CreateSkillsPanel(parent)
     return panel
 end
 
-local function GetPetHeader(index)
+function F.GetPetHeader(index)
     if petHeaders[index] then return petHeaders[index] end
     local header = CreateFrame("Frame", nil, petsChild)
     header:SetWidth(212)
@@ -4321,7 +4322,7 @@ local function GetPetHeader(index)
     return header
 end
 
-local function GetPetButton(index)
+function F.GetPetButton(index)
     if petButtons[index] then return petButtons[index] end
     local button = CreateFrame("Button", nil, petsChild)
     button:SetWidth(50)
@@ -4359,13 +4360,13 @@ local function GetPetButton(index)
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnClick", function(self)
         if InCombatLockdown() then
-            Print("Pets cannot be summoned or dismissed in combat.")
+            F.Print("Pets cannot be summoned or dismissed in combat.")
             return
         end
         if self.summoned then
             if self.companionType == "MOUNT" and
                 type(IsFlying) == "function" and IsFlying() then
-                Print("Land before dismissing your mount.")
+                F.Print("Land before dismissing your mount.")
                 return
             end
             if type(DismissCompanion) == "function" then
@@ -4375,7 +4376,7 @@ local function GetPetButton(index)
             pcall(CallCompanion, self.companionType,
                 self.companionIndex)
         end
-        if RefreshPets then RefreshPets() end
+        if F.RefreshPets then F.RefreshPets() end
     end)
     button:SetScript("OnDragStart", function(self)
         if type(PickupCompanion) == "function" then
@@ -4397,31 +4398,31 @@ local function GetPetButton(index)
     end)
     button:SetScript("OnLeave", function(self)
         GameTooltip:Hide()
-        if RefreshPets then RefreshPets() end
+        if F.RefreshPets then F.RefreshPets() end
     end)
     petButtons[index] = button
     return button
 end
 
-local function SummonRandomCompanion(kind)
+function F.SummonRandomCompanion(kind)
     if InCombatLockdown() then
-        Print("Pets cannot be summoned in combat.")
+        F.Print("Pets cannot be summoned in combat.")
         return
     end
     if kind == "MOUNT" and type(IsFlying) == "function" and
         IsFlying() then
-        Print("Land before summoning another mount.")
+        F.Print("Land before summoning another mount.")
         return
     end
     if kind == "MOUNT" and type(IsIndoors) == "function" and
         IsIndoors() then
-        Print("Mounts cannot be summoned indoors.")
+        F.Print("Mounts cannot be summoned indoors.")
         return
     end
     if type(GetNumCompanions) ~= "function" or
         type(GetCompanionInfo) ~= "function" or
         type(CallCompanion) ~= "function" then
-        Print("Pets are not available on this client.")
+        F.Print("Pets are not available on this client.")
         return
     end
     local okCount, count = pcall(GetNumCompanions, kind)
@@ -4435,16 +4436,16 @@ local function SummonRandomCompanion(kind)
         end
     end
     if #candidates == 0 then
-        Print(kind == "MOUNT" and "No mounts learned yet." or
+        F.Print(kind == "MOUNT" and "No mounts learned yet." or
             "No companions learned yet.")
         return
     end
     pcall(CallCompanion, kind,
         candidates[math.random(1, #candidates)])
-    if RefreshPets then RefreshPets() end
+    if F.RefreshPets then F.RefreshPets() end
 end
 
-RefreshPets = function()
+F.RefreshPets = function()
     if not petsChild then return end
     local counts = { CRITTER = 0, MOUNT = 0 }
     if type(GetNumCompanions) == "function" then
@@ -4489,7 +4490,7 @@ RefreshPets = function()
     local y, buttonIndex, headerIndex = -8, 0, 0
     for _, section in ipairs(sections) do
         headerIndex = headerIndex + 1
-        local header = GetPetHeader(headerIndex)
+        local header = F.GetPetHeader(headerIndex)
         header:ClearAllPoints()
         header:SetPoint("TOPLEFT", petsChild, "TOPLEFT", 6, y)
         header.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
@@ -4519,7 +4520,7 @@ RefreshPets = function()
 
         if #entries == 0 then
             headerIndex = headerIndex + 1
-            local empty = GetPetHeader(headerIndex)
+            local empty = F.GetPetHeader(headerIndex)
             empty:ClearAllPoints()
             empty:SetPoint("TOPLEFT", petsChild, "TOPLEFT", 6, y)
             empty.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
@@ -4530,7 +4531,7 @@ RefreshPets = function()
         else
             for position, entry in ipairs(entries) do
                 buttonIndex = buttonIndex + 1
-                local button = GetPetButton(buttonIndex)
+                local button = F.GetPetButton(buttonIndex)
                 local column = (position - 1) % 4
                 local row = math.floor((position - 1) / 4)
                 button:ClearAllPoints()
@@ -4580,17 +4581,17 @@ RefreshPets = function()
     petsChild:SetHeight(math.max(300, -y + 10))
 end
 
-local function CreatePetsPanel(parent)
-    local panel, child, summary = CreateSideListPanel(parent,
+function F.CreatePetsPanel(parent)
+    local panel, child, summary = F.CreateSideListPanel(parent,
         "Pets", "Interface\\Icons\\INV_Box_PetCarrier_01",
         "CharForeverPetsScroll", -112)
     petsChild = child
     petsSummaryText = summary
-    CreateSetButton(panel, "Random Pet", 12, -82, 116, function()
-        SummonRandomCompanion("CRITTER")
+    F.CreateSetButton(panel, "Random Pet", 12, -82, 116, function()
+        F.SummonRandomCompanion("CRITTER")
     end)
-    CreateSetButton(panel, "Random Mount", 136, -82, 116, function()
-        SummonRandomCompanion("MOUNT")
+    F.CreateSetButton(panel, "Random Mount", 136, -82, 116, function()
+        F.SummonRandomCompanion("MOUNT")
     end)
     return panel
 end
@@ -4598,7 +4599,7 @@ end
 
 local MEDIA = "Interface\\AddOns\\CharForever\\media\\"
 
-local function CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
+function F.CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
     local button = CreateFrame("Button", nil, parent)
     button:SetWidth(26)
     button:SetHeight(22)
@@ -4657,7 +4658,7 @@ local function CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRep
     return button
 end
 
-local function CreateTabButton(parent, key, icon, x, tooltip)
+function F.CreateTabButton(parent, key, icon, x, tooltip)
     local button = CreateFrame("Button", nil, parent)
     button:SetWidth(28)
     button:SetHeight(28)
@@ -4675,7 +4676,7 @@ local function CreateTabButton(parent, key, icon, x, tooltip)
     texture:SetPoint("BOTTOMRIGHT", -3, 3)
     texture:SetTexture(icon)
     texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    button:SetScript("OnClick", function() SelectTab(key) end)
+    button:SetScript("OnClick", function() F.SelectTab(key) end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText(tooltip)
@@ -4690,15 +4691,15 @@ end
 -- be shown, hidden or moved by addon code during combat.
 -- Requests made in combat are queued and applied on
 -- PLAYER_REGEN_ENABLED.
-local function HideCharForever()
+function F.HideCharForever()
     if not frame then return end
     if InCombatLockdown() then
         if pendingHide then
             pendingHide = false
-            Print("CharForever will stay open.")
+            F.Print("CharForever will stay open.")
         else
             pendingHide = true
-            Print("CharForever will close when combat ends.")
+            F.Print("CharForever will close when combat ends.")
         end
         return
     end
@@ -4706,7 +4707,7 @@ local function HideCharForever()
     frame:Hide()
 end
 
-local function CreateMainFrame()
+function F.CreateMainFrame()
     frame = CreateFrame("Frame", "CharForeverFrame", UIParent)
     frame:SetWidth(700)
     frame:SetHeight(520)
@@ -4721,10 +4722,10 @@ local function CreateMainFrame()
     frame:SetScript("OnDragStop", function(self)
         if not InCombatLockdown() then
             self:StopMovingOrSizing()
-            SavePosition()
+            F.SavePosition()
         end
     end)
-    ApplyWindowSkin(frame)
+    F.ApplyWindowSkin(frame)
     frame:Hide()
     tinsert(UISpecialFrames, "CharForeverFrame")
 
@@ -4751,7 +4752,7 @@ local function CreateMainFrame()
     versionText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     versionText:SetPoint("LEFT", titleText, "RIGHT", 8, -2)
 
-    CreateCloseButton(frame, HideCharForever)
+    F.CreateCloseButton(frame, F.HideCharForever)
 
     -- Expand/collapse arrow under the close button.
     expandButton = CreateFrame("Button", nil, frame)
@@ -4770,12 +4771,12 @@ local function CreateMainFrame()
         "GameFontNormalLarge")
     expandText:SetPoint("CENTER", 0, 0)
     expandText:SetTextColor(1, 0.82, 0.25)
-    expandText:SetText(GetDB().sidePanelOpen and "<" or ">")
-    expandButton:SetScript("OnClick", ToggleSidePanel)
+    expandText:SetText(F.GetDB().sidePanelOpen and "<" or ">")
+    expandButton:SetScript("OnClick", F.ToggleSidePanel)
     expandButton:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText(GetDB().sidePanelOpen and
+        GameTooltip:SetText(F.GetDB().sidePanelOpen and
             "Collapse panel" or "Expand panel")
         GameTooltip:Show()
     end)
@@ -4790,7 +4791,7 @@ local function CreateMainFrame()
     doll:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -58)
     doll:SetWidth(400)
     doll:SetHeight(448)
-    ApplyPanelSkin(doll)
+    F.ApplyPanelSkin(doll)
 
     model = CreateFrame("PlayerModel", nil, doll)
     model:SetPoint("TOPLEFT", doll, "TOPLEFT", 46, -34)
@@ -4822,20 +4823,20 @@ local function CreateMainFrame()
 
     for i, slot in ipairs(LEFT_SLOTS) do
         local y = -10 - (i - 1) * 46
-        CreateEquipButton(doll, slot, 8, y)
-        CreateSwapArrow(doll, slot, 48, y - 10, "left")
+        F.CreateEquipButton(doll, slot, 8, y)
+        F.CreateSwapArrow(doll, slot, 48, y - 10, "left")
     end
     for i, slot in ipairs(RIGHT_SLOTS) do
         local y = -10 - (i - 1) * 46
-        CreateEquipButton(doll, slot, 354, y)
-        CreateSwapArrow(doll, slot, 338, y - 10, "right")
+        F.CreateEquipButton(doll, slot, 354, y)
+        F.CreateSwapArrow(doll, slot, 338, y - 10, "right")
     end
     for i, slot in ipairs(BOTTOM_SLOTS) do
         local x = 128 + (i - 1) * 52
-        CreateEquipButton(doll, slot, x, -390)
-        CreateSwapArrow(doll, slot, x + 10, -374, "bottom")
+        F.CreateEquipButton(doll, slot, x, -390)
+        F.CreateSwapArrow(doll, slot, x + 10, -374, "bottom")
     end
-    CreateSwapMenu()
+    F.CreateSwapMenu()
 
     -- Centered row under the class/level line, like Forever.
     -- Five 26px buttons with 4px gaps span 146px; anchored by
@@ -4847,101 +4848,101 @@ local function CreateMainFrame()
     modelButtonRow:SetWidth(146)
     modelButtonRow:SetHeight(22)
     modelButtonRow:SetPoint("TOP", doll, "TOP", 0, -6)
-    CreateModelButton(modelButtonRow, "zoomin", 0, 0, function(elapsed)
+    F.CreateModelButton(modelButtonRow, "zoomin", 0, 0, function(elapsed)
         zoom = math.min(0.8, zoom + (elapsed and elapsed * 0.9 or 0.15))
         model:SetPosition(zoom, MODEL_CENTER_Y, -0.05)
     end, "Zoom in (hold)", true)
-    CreateModelButton(modelButtonRow, "zoomout", 30, 0, function(elapsed)
+    F.CreateModelButton(modelButtonRow, "zoomout", 30, 0, function(elapsed)
         zoom = math.max(-1.2, zoom - (elapsed and elapsed * 0.9 or 0.15))
         model:SetPosition(zoom, MODEL_CENTER_Y, -0.05)
     end, "Zoom out (hold)", true)
-    CreateModelButton(modelButtonRow, "rotleft", 60, 0, function(elapsed)
+    F.CreateModelButton(modelButtonRow, "rotleft", 60, 0, function(elapsed)
         rotation = rotation - (elapsed and elapsed * 2.0 or 0.35)
         model:SetRotation(rotation)
     end, "Rotate left (hold)", true)
-    CreateModelButton(modelButtonRow, "rotright", 90, 0, function(elapsed)
+    F.CreateModelButton(modelButtonRow, "rotright", 90, 0, function(elapsed)
         rotation = rotation + (elapsed and elapsed * 2.0 or 0.35)
         model:SetRotation(rotation)
     end, "Rotate right (hold)", true)
-    CreateModelButton(modelButtonRow, "reset", 120, 0, function()
+    F.CreateModelButton(modelButtonRow, "reset", 120, 0, function()
         rotation, zoom = 0, 0.45
-        RefreshModel()
+        F.RefreshModel()
     end, "Reset view")
 
     -- Right: tabs + panels.
-    CreateTabButton(frame, "character",
+    F.CreateTabButton(frame, "character",
         "Interface\\Icons\\INV_Misc_Head_Human_01", -254, "Character")
-    CreateTabButton(frame, "sets",
+    F.CreateTabButton(frame, "sets",
         "Interface\\Icons\\INV_Chest_Chain_04", -222, "Equipment Sets")
-    CreateTabButton(frame, "titles",
+    F.CreateTabButton(frame, "titles",
         "Interface\\Icons\\INV_Misc_Book_09", -190, "Titles")
-    CreateTabButton(frame, "skills",
+    F.CreateTabButton(frame, "skills",
         "Interface\\Icons\\Trade_Engineering", -158, "Skills")
-    CreateTabButton(frame, "pets",
+    F.CreateTabButton(frame, "pets",
         "Interface\\Icons\\INV_Box_PetCarrier_01", -126, "Pets")
-    CreateTabButton(frame, "reputation",
+    F.CreateTabButton(frame, "reputation",
         "Interface\\Icons\\INV_Misc_Note_01", -94, "Reputation")
-    CreateTabButton(frame, "currency",
+    F.CreateTabButton(frame, "currency",
         "Interface\\Icons\\INV_Misc_Coin_01", -62, "Currency")
 
     local statsPanel
     statsPanel, statsScroll, statsChild =
-        CreateScrollPanel(frame, 424, -80, 264, 428)
+        F.CreateScrollPanel(frame, 424, -80, 264, 428)
     panels.character = statsPanel
 
     local repPanel, _, repChildFrame =
-        CreateScrollPanel(frame, 424, -80, 264, 428)
+        F.CreateScrollPanel(frame, 424, -80, 264, 428)
     repChild = repChildFrame
     panels.reputation = repPanel
 
     local currencyPanel, _, currencyChildFrame =
-        CreateScrollPanel(frame, 424, -80, 264, 428)
+        F.CreateScrollPanel(frame, 424, -80, 264, 428)
     currencyChild = currencyChildFrame
     panels.currency = currencyPanel
-    panels.sets = CreateSetsPanel(frame)
-    panels.titles = CreateTitlesPanel(frame)
-    panels.skills = CreateSkillsPanel(frame)
-    panels.pets = CreatePetsPanel(frame)
-    ApplySidePanel(GetDB().sidePanelOpen)
+    panels.sets = F.CreateSetsPanel(frame)
+    panels.titles = F.CreateTitlesPanel(frame)
+    panels.skills = F.CreateSkillsPanel(frame)
+    panels.pets = F.CreatePetsPanel(frame)
+    F.ApplySidePanel(F.GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
         pendingHide = false
-        CloseSwapMenu()
-        HideAltBagButton(true)
+        F.CloseSwapMenu()
+        F.HideAltBagButton(true)
     end)
     frame:SetScript("OnShow", function()
         SetPortraitTexture(frame.portrait, "player")
-        RefreshModel()
-        SelectTab(GetDB().tab or "character", true)
+        F.RefreshModel()
+        F.SelectTab(F.GetDB().tab or "character", true)
     end)
 end
 
-local function ToggleCharForever(tab)
+function F.ToggleCharForever(tab)
     if InCombatLockdown() then
         if frame and frame:IsShown() and
             (not tab or tab == currentTab) then
-            HideCharForever()
+            F.HideCharForever()
         elseif frame and frame:IsShown() then
             -- Already open: switching tabs only shows/hides
             -- plain panels, which is allowed in combat.
-            if tab then SelectTab(tab) end
+            if tab then F.SelectTab(tab) end
         elseif pendingShowTab ~= nil then
             pendingShowTab = nil
-            Print("CharForever will stay closed.")
+            F.Print("CharForever will stay closed.")
         else
             pendingShowTab = tab or ""
-            Print("CharForever will open when combat ends.")
+            F.Print("CharForever will open when combat ends.")
         end
         return
     end
     pendingShowTab = nil
-    if not frame then CreateMainFrame() end
+    if not frame then F.CreateMainFrame() end
     if frame:IsShown() and (not tab or tab == currentTab) then
-        HideCharForever()
+        F.HideCharForever()
     else
-        RestorePosition()
+        F.RestorePosition()
         frame:Show()
-        if tab then SelectTab(tab) end
+        if tab then F.SelectTab(tab) end
     end
 end
 
@@ -5009,7 +5010,7 @@ pcall(eventFrame.RegisterEvent, eventFrame,
 -- ready, so refresh once immediately and again shortly
 -- after (0.15s and 0.6s) to catch the settled model.
 local modelRefreshTimers = {}
-local function ScheduleModelRefresh()
+function F.ScheduleModelRefresh()
     modelRefreshTimers = { 0.15, 0.6 }
     eventFrame:SetScript("OnUpdate", function(self, elapsed)
         local remaining = {}
@@ -5017,8 +5018,8 @@ local function ScheduleModelRefresh()
             delay = delay - elapsed
             if delay <= 0 then
                 if frame and frame:IsShown() then
-                    RefreshModel()
-                    RefreshAll()
+                    F.RefreshModel()
+                    F.RefreshAll()
                     if frame.portrait then
                         SetPortraitTexture(frame.portrait,
                             "player")
@@ -5040,19 +5041,19 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         if pendingSidePanelOpen ~= nil and frame then
             local open = pendingSidePanelOpen
             pendingSidePanelOpen = nil
-            ApplySidePanel(open)
+            F.ApplySidePanel(open)
         end
         if pendingHide then
-            HideCharForever()
+            F.HideCharForever()
         elseif pendingShowTab ~= nil then
             local tab = pendingShowTab
             pendingShowTab = nil
-            ToggleCharForever(tab ~= "" and tab or nil)
+            F.ToggleCharForever(tab ~= "" and tab or nil)
         end
         return
     end
     if event == "BAG_UPDATE_COOLDOWN" then
-        if frame and frame:IsShown() then RefreshEquipment() end
+        if frame and frame:IsShown() then F.RefreshEquipment() end
         return
     end
     if event == "MODIFIER_STATE_CHANGED" then
@@ -5063,12 +5064,12 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             local onEnter = hoveredEquipButton:GetScript("OnEnter")
             if onEnter then onEnter(hoveredEquipButton) end
         else
-            SetSwapArrowsHighlighted(false)
+            F.SetSwapArrowsHighlighted(false)
         end
         return
     end
     if event == "ADDON_LOADED" and arg1 == ADDON then
-        if GetDB().useEquipmentManager and
+        if F.GetDB().useEquipmentManager and
             type(SetCVar) == "function" then
             pcall(SetCVar, "equipmentManager", "1")
         end
@@ -5076,15 +5077,15 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             originalToggleCharacter = ToggleCharacter
             ToggleCharacter = function(tab)
                 if tab == "PaperDollFrame" or tab == nil then
-                    ToggleCharForever("character")
+                    F.ToggleCharForever("character")
                 elseif tab == "ReputationFrame" then
-                    ToggleCharForever("reputation")
+                    F.ToggleCharForever("reputation")
                 elseif tab == "TokenFrame" then
-                    ToggleCharForever("currency")
+                    F.ToggleCharForever("currency")
                 elseif tab == "SkillFrame" then
-                    ToggleCharForever("skills")
+                    F.ToggleCharForever("skills")
                 elseif tab == "PetPaperDollFrame" then
-                    ToggleCharForever("pets")
+                    F.ToggleCharForever("pets")
                 else
                     originalToggleCharacter(tab)
                 end
@@ -5100,19 +5101,19 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         (event == "UNIT_DISPLAYPOWER" and arg1 == "player") or
         (event == "UNIT_MODEL_CHANGED" and arg1 == "player") then
         if frame and frame:IsShown() then
-            RefreshModel()
-            RefreshAll()
-            ScheduleModelRefresh()
+            F.RefreshModel()
+            F.RefreshAll()
+            F.ScheduleModelRefresh()
         end
         return
     end
     if frame and frame:IsShown() then
         if event == "PLAYER_EQUIPMENT_CHANGED" then
-            CloseSwapMenu()
-            RefreshEquipment()
-            RefreshModel()
+            F.CloseSwapMenu()
+            F.RefreshEquipment()
+            F.RefreshModel()
         end
-        RefreshAll()
+        F.RefreshAll()
     end
 end)
 
@@ -5121,50 +5122,50 @@ SLASH_CHARFOREVER2 = "/cforever"
 SlashCmdList["CHARFOREVER"] = function(msg)
     msg = string.lower(string.trim(msg or ""))
     if msg == "" then
-        ToggleCharForever()
+        F.ToggleCharForever()
     elseif msg == "default" then
         if originalToggleCharacter then
             originalToggleCharacter("PaperDollFrame")
         end
     elseif msg == "reputation" or msg == "rep" then
-        ToggleCharForever("reputation")
+        F.ToggleCharForever("reputation")
     elseif msg == "currency" then
-        ToggleCharForever("currency")
+        F.ToggleCharForever("currency")
     elseif msg == "sets" or msg == "set" then
-        ToggleCharForever("sets")
+        F.ToggleCharForever("sets")
     elseif msg == "titles" or msg == "title" then
-        ToggleCharForever("titles")
+        F.ToggleCharForever("titles")
     elseif msg == "skills" or msg == "skill" then
-        ToggleCharForever("skills")
+        F.ToggleCharForever("skills")
     elseif msg == "pets" or msg == "pet" or
         msg == "mounts" or msg == "companions" then
-        ToggleCharForever("pets")
+        F.ToggleCharForever("pets")
     elseif msg == "reset" then
-        local db = GetDB()
+        local db = F.GetDB()
         db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
         db.scale = 1
         db.sidePanelOpen = true
         pendingSidePanelOpen = nil
         if frame and not InCombatLockdown() then
-            RestorePosition()
-            ApplySidePanel(true)
+            F.RestorePosition()
+            F.ApplySidePanel(true)
         end
-        Print("Position and scale reset.")
+        F.Print("Position and scale reset.")
     elseif string.sub(msg, 1, 5) == "scale" then
         local value = tonumber(string.sub(msg, 7))
         if value and value >= 0.5 and value <= 1.5 then
-            GetDB().scale = value
+            F.GetDB().scale = value
             if frame and not InCombatLockdown() then
                 frame:SetScale(value)
             end
-            Print("Scale set to " .. value .. ".")
+            F.Print("Scale set to " .. value .. ".")
         else
-            Print("Usage: /charforever scale 0.5-1.5")
+            F.Print("Usage: /charforever scale 0.5-1.5")
         end
     elseif msg == "version" then
-        Print("Version " .. VERSION)
+        F.Print("Version " .. VERSION)
     else
-        Print("Commands: /charforever, reputation, currency, " ..
+        F.Print("Commands: /charforever, reputation, currency, " ..
             "sets, titles, skills, pets, default, reset, " ..
             "scale <0.5-1.5>, version")
     end
