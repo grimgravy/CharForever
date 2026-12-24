@@ -1,9 +1,9 @@
--- CharForever 1.3.1
+-- CharForever 1.3.2
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.1"
+local VERSION = "1.3.2"
 local ADDON = "CharForever"
 
 local frame
@@ -2195,7 +2195,8 @@ local SET_ICON_FALLBACK = {
 local setIconList
 local pickerFrame, pickerNameBox, pickerPreview
 local pickerPreviewLabel, pickerCategoryButton
-local pickerScrollBar, pickerButtons = {}
+local pickerScrollBar
+local pickerButtons = {}
 local pickerCategory = "all"
 local pickerScrollRow = 0
 local pickerSelectedTexture, pickerSelectedIndex
@@ -2276,7 +2277,7 @@ local function RefreshPickerPreview()
 end
 
 local function RefreshPickerGrid()
-    if not pickerFrame then return end
+    if not pickerFrame or not pickerButtons then return end
     local icons = PickerFilteredIcons()
     local rows = math.ceil(#icons / PICKER_COLS)
     local maxRow = math.max(0, rows - PICKER_ROWS)
@@ -2437,6 +2438,7 @@ local function CreateSetIconPicker()
         RefreshPickerGrid()
     end)
 
+    if not pickerButtons then pickerButtons = {} end
     for slot = 1, PICKER_COLS * PICKER_ROWS do
         local column = (slot - 1) % PICKER_COLS
         local row = math.floor((slot - 1) / PICKER_COLS)
