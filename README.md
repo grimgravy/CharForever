@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.5
+Version: 1.4.6
 
 ## Install
 
@@ -68,8 +68,10 @@ Version: 1.4.5
   item to your bags, Alt-hovering it and clicking the bag
   icon beside the tooltip, or swap it with the slot arrows /
   Alt+click (equips the best bag alternative). Drag items on/off slots, Shift-click to link,
-  Ctrl-click for the dressing room. Equipment changes are
-  blocked in combat with a chat message. The secure trinket
+  Ctrl-click for the dressing room. In combat only weapons
+  (main hand, off hand and ranged) can be clicked, dragged
+  or swapped; armor and tabard changes are blocked with a
+  chat message. The secure trinket
   buttons are separate overlays positioned over the trinket
   slots (not children of the window and not anchored to it;
   their position is synced out of combat), so the sheet
@@ -201,6 +203,28 @@ Version: 1.4.5
   mounts keep the combat restriction, plus the flying and
   indoors checks. Dragging a pet icon to an action bar is
   still blocked in combat.
+- 1.4.6: broad bug sweep. The tabard is no longer treated
+  as a weapon in combat (only main hand, off hand and
+  ranged may change), and weapons can now also be clicked
+  or dragged in combat, like the swap arrows already
+  allowed. The Alt "Place In Bags" bag icon sits between
+  the slot and the flyout on the right column and weapon
+  slots too (it always appeared on the right before), the
+  Alt flyout lists the best item first (item level, then
+  quality, same as Alt+click), and holding Alt+Shift no
+  longer shows the Shift comparison over the flyout.
+  Pressing Esc with the swap list open closes only the
+  list (it also left an invisible full-screen click
+  catcher behind). Equipping an own equipment set bags
+  the item swapped out of a slot instead of returning it
+  to the cursor origin, which could swap it straight
+  back. Stat coloring follows Blizzard: any negative buff
+  amount shows red even with a larger positive buff up,
+  instead of netting the two. Buff/debuff changes and
+  trinket cooldowns now refresh the open sheet, clicking
+  a mount indoors says why nothing happened, and
+  **Random Pet** / **Random Mount** no longer claim none
+  are learned when the only one is already summoned.
 
 Hold Alt while hovering an equipped slot to highlight the swap
 arrows, show the clickable swap flyout and the "Place In Bags"

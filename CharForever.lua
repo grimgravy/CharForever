@@ -1,10 +1,10 @@
--- CharForever 1.4.5
+-- CharForever 1.4.6
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.5"
+local VERSION = "1.4.6"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -233,6 +233,66 @@ function F.SyncSecureTrinkets()
     end
 end
 
+-- Only main hand / off hand / ranged (16-18) may change in
+-- combat. Slot 19 is the tabard, not a weapon: the old
+-- "slot < 16" guards let it through as if it were one.
+function F.IsWeaponSlot(slot)
+    return slot and slot >= 16 and slot <= 18
+end
+
+-- While a popup that is itself in UISpecialFrames (swap
+-- menu, set icon picker) is open, the main window is taken
+-- out of UISpecialFrames so Esc closes only the popup, and
+-- put back a moment after the popup hides so the same Esc
+-- press cannot then close the window behind it.
+function F.RemoveMainFromSpecialFrames()
+    if not UISpecialFrames then return end
+    for index = #UISpecialFrames, 1, -1 do
+        if UISpecialFrames[index] == "CharForeverFrame" then
+            table.remove(UISpecialFrames, index)
+        end
+    end
+end
+
+function F.ScheduleSpecialFrameRestore()
+    if not F.specialRestoreTimer then
+        local timer = CreateFrame("Frame", nil, UIParent)
+        timer:SetWidth(1)
+        timer:SetHeight(1)
+        timer:SetAlpha(0)
+        timer:EnableMouse(false)
+        timer:SetScript("OnUpdate", function(self)
+            if not F.specialRestoreAt or
+                GetTime() < F.specialRestoreAt then
+                return
+            end
+            F.specialRestoreAt = nil
+            self:Hide()
+            local picker = _G["CharForeverSetIconPicker"]
+            local swapMenuFrame = _G["CharForeverSwapMenu"]
+            if UISpecialFrames and
+                not (picker and picker:IsShown()) and
+                not (swapMenuFrame and swapMenuFrame:IsShown()) then
+                local found = false
+                for _, name in ipairs(UISpecialFrames) do
+                    if name == "CharForeverFrame" then
+                        found = true
+                        break
+                    end
+                end
+                if not found then
+                    table.insert(UISpecialFrames,
+                        "CharForeverFrame")
+                end
+            end
+        end)
+        timer:Hide()
+        F.specialRestoreTimer = timer
+    end
+    F.specialRestoreAt = GetTime() + 0.2
+    F.specialRestoreTimer:Show()
+end
+
 -- Equipment ------------------------------------------------
 
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
@@ -333,15 +393,11 @@ function F.EquipClick(button, mouseButton)
         end
         return
     end
-    if InCombatLockdown() then
-        F.Print("You cannot change equipment in combat.")
+    if InCombatLockdown() and not F.IsWeaponSlot(slot) then
+        F.Print("You cannot change armor in combat. Weapons only.")
         return
     end
-    if CursorHasItem() then
-        PickupInventoryItem(slot)
-    else
-        PickupInventoryItem(slot)
-    end
+    PickupInventoryItem(slot)
 end
 
 
@@ -367,9 +423,25 @@ function F.CloseSwapMenu()
     swapSlot = nil
 end
 
+-- Put whatever is on the cursor (usually the item that was
+-- just swapped out of a slot) into the bags explicitly.
+-- ClearCursor instead returns it to where it came from,
+-- which can swap it straight back into the slot.
+function F.PutCursorItemInBags()
+    if not CursorHasItem() then return true end
+    PutItemInBackpack()
+    if CursorHasItem() then
+        for bagIndex = 1, 4 do
+            PutItemInBag(bagIndex + 19)
+            if not CursorHasItem() then break end
+        end
+    end
+    return not CursorHasItem()
+end
+
 function F.EquipBagItem(bag, bagSlot, slot, link)
     if not slot then return false end
-    if InCombatLockdown() and slot < 16 then
+    if InCombatLockdown() and not F.IsWeaponSlot(slot) then
         F.Print("You cannot change armor in combat. Weapons only.")
         return false
     end
@@ -390,6 +462,7 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
         end
     end
     if InCombatLockdown() then
+        F.Print("Could not equip that weapon in combat.")
         F.CloseSwapMenu()
         return false
     end
@@ -403,17 +476,10 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
             PickupInventoryItem(slot)
         end
         if CursorHasItem() then
-            -- Cursor now holds the previously equipped item:
-            -- put it in the bags explicitly instead of
-            -- ClearCursor, which can swap it back.
-            PutItemInBackpack()
-            if CursorHasItem() then
-                for bagIndex = 1, 4 do
-                    PutItemInBag(bagIndex + 19)
-                    if not CursorHasItem() then break end
-                end
+            -- Cursor now holds the previously equipped item.
+            if not F.PutCursorItemInBags() then
+                ClearCursor()
             end
-            if CursorHasItem() then ClearCursor() end
         end
     end
     F.CloseSwapMenu()
@@ -474,6 +540,18 @@ function F.CreateSwapMenu()
     F.ApplyWindowSkin(swapMenu)
     swapMenu:Hide()
     tinsert(UISpecialFrames, "CharForeverSwapMenu")
+    -- Esc closes only this menu, not the sheet behind it,
+    -- and the full-screen click catcher must go with it:
+    -- it is not in UISpecialFrames, so an Esc that hid only
+    -- the menu left an invisible catcher over the screen.
+    swapMenu:SetScript("OnShow", function()
+        F.RemoveMainFromSpecialFrames()
+    end)
+    swapMenu:SetScript("OnHide", function()
+        if swapCatcher then swapCatcher:Hide() end
+        swapSlot = nil
+        F.ScheduleSpecialFrameRestore()
+    end)
 
     swapTitle = swapMenu:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     swapTitle:SetPoint("TOPLEFT", 10, -8)
@@ -826,20 +904,13 @@ function F.PlaceEquippedInBags(slot)
         F.Print("Put down the item on your cursor first.")
         return
     end
-    if InCombatLockdown() and slot < 16 then
+    if InCombatLockdown() and not F.IsWeaponSlot(slot) then
         F.Print("You cannot change armor in combat. Weapons only.")
         return
     end
     PickupInventoryItem(slot)
     if not CursorHasItem() then return end
-    PutItemInBackpack()
-    if CursorHasItem() then
-        for bag = 1, 4 do
-            PutItemInBag(bag + 19)
-            if not CursorHasItem() then break end
-        end
-    end
-    if CursorHasItem() then
+    if not F.PutCursorItemInBags() then
         ClearCursor()
         F.Print("Your bags are full.")
     end
@@ -930,7 +1001,18 @@ function F.ShowAltBagButton(owner)
     altBagOwner = owner
     altBagHideAt = nil
     button:ClearAllPoints()
-    button:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+    -- The bag sits in the gap between the slot and the
+    -- flyout (flyout is offset 52px, bag is 44px): right of
+    -- left-column slots, left of right-column slots, above
+    -- the weapon slots. It used to always go on the right,
+    -- opposite the flyout for the right column and weapons.
+    if owner.swapSide == "right" then
+        button:SetPoint("TOPRIGHT", owner, "TOPLEFT", -4, 0)
+    elseif owner.swapSide == "bottom" then
+        button:SetPoint("BOTTOM", owner, "TOP", 0, 4)
+    else
+        button:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+    end
     button:SetAlpha(1)
     button:EnableMouse(true)
     button:Show()
@@ -974,11 +1056,13 @@ function F.BagAlternativesForSlot(slot)
             end
         end
     end
+    -- Best first, same order Alt+click picks: highest item
+    -- level, then quality.
     table.sort(items, function(a, b)
-        if a.quality ~= b.quality then return a.quality > b.quality end
         if a.itemLevel ~= b.itemLevel then
             return a.itemLevel > b.itemLevel
         end
+        if a.quality ~= b.quality then return a.quality > b.quality end
         return a.name < b.name
     end)
     return items
@@ -1263,13 +1347,16 @@ function F.CreateEquipButton(parent, slot, x, y)
     end
     button:SetScript("OnClick", EquipButtonClick)
     local function EquipDragStart(self)
-        if not InCombatLockdown() and not IsAltKeyDown() then
-            PickupInventoryItem(self.slot)
+        if IsAltKeyDown() then return end
+        if InCombatLockdown() and not F.IsWeaponSlot(self.slot) then
+            F.Print("You cannot change armor in combat. Weapons only.")
+            return
         end
+        PickupInventoryItem(self.slot)
     end
     local function EquipReceiveDrag(self)
-        if InCombatLockdown() then
-            F.Print("You cannot change equipment in combat.")
+        if InCombatLockdown() and not F.IsWeaponSlot(self.slot) then
+            F.Print("You cannot change armor in combat. Weapons only.")
         else
             PickupInventoryItem(self.slot)
         end
@@ -1344,7 +1431,8 @@ function F.CreateEquipButton(parent, slot, x, y)
         -- alternative for this slot from the bags, with the stat
         -- change versus the equipped item. Alt does not compare;
         -- it only shows the swap flyout and the bag icon above.
-        if IsShiftKeyDown() and ShoppingTooltip1 then
+        if IsShiftKeyDown() and not IsAltKeyDown() and
+            ShoppingTooltip1 then
             local kind, _, cursorLink = GetCursorInfo()
             local compareLink, compareLabel
             if kind == "item" and cursorLink then
@@ -1591,9 +1679,13 @@ function F.BuildStats()
     -- Fall back to effective vs base when there is no buff
     -- amount (e.g. Tree Form armor), so Armor stays green.
     local function BonusColor(base, effective, posBuff, negBuff)
-        local net = (posBuff or 0) + (negBuff or 0)
-        if net > 0 then return { 0.2, 1, 0.2 } end
-        if net < 0 then return { 1, 0.2, 0.2 } end
+        -- Blizzard coloring: any negative buff amount shows
+        -- red even when a larger positive buff is also up
+        -- (netting them showed green, or white when they
+        -- cancelled out); otherwise a positive amount is
+        -- green.
+        if (negBuff or 0) < 0 then return { 1, 0.2, 0.2 } end
+        if (posBuff or 0) > 0 then return { 0.2, 1, 0.2 } end
         if base and effective then
             if effective > base then return { 0.2, 1, 0.2 } end
             if effective < base then return { 1, 0.2, 0.2 } end
@@ -1729,11 +1821,12 @@ function F.BuildStats()
     -- that feeds it -- the physical bonus, the Attack
     -- Power buff, and the Strength/Agility buffs behind
     -- that Attack Power -- so it goes green with the buff.
+    local dmgNet = (dmgPos or 0) + (dmgNeg or 0) +
+        (apPos or 0) + (apNeg or 0) +
+        (primaryPos[1] or 0) + (primaryNeg[1] or 0) +
+        (primaryPos[2] or 0) + (primaryNeg[2] or 0)
     local dmgColor = BonusColor(nil, nil,
-        (dmgPos or 0) + (apPos or 0) +
-            (primaryPos[1] or 0) + (primaryPos[2] or 0),
-        (dmgNeg or 0) + (apNeg or 0) +
-            (primaryNeg[1] or 0) + (primaryNeg[2] or 0))
+        math.max(dmgNet, 0), math.min(dmgNet, 0))
     Row(melee, "Damage", F.Num(lowDmg) .. " - " .. F.Num(hiDmg),
         nil, dmgColor)
     if offLow and offLow > 0 then
@@ -1784,10 +1877,11 @@ function F.BuildStats()
     local rSpeed, rLow, rHi, rDmgPos, rDmgNeg =
         F.Call(UnitRangedDamage, "player")
     local rapBase, rapPos, rapNeg = F.Call(UnitRangedAttackPower, "player")
+    local rDmgNet = (rDmgPos or 0) + (rDmgNeg or 0) +
+        (rapPos or 0) + (rapNeg or 0)
     Row(ranged, "Damage", F.Num(rLow) .. " - " .. F.Num(rHi),
         nil, BonusColor(nil, nil,
-            (rDmgPos or 0) + (rapPos or 0),
-            (rDmgNeg or 0) + (rapNeg or 0)))
+            math.max(rDmgNet, 0), math.min(rDmgNet, 0)))
     Row(ranged, "Speed", string.format("%.2f", rSpeed or 0))
     local rangedAP = (rapBase or 0) + (rapPos or 0) + (rapNeg or 0)
     Row(ranged, "Attack Power", F.Num(rangedAP),
@@ -2684,14 +2778,7 @@ function F.UnequipSlot(slot)
     if not GetInventoryItemTexture("player", slot) then return true end
     PickupInventoryItem(slot)
     if not CursorHasItem() then return false end
-    PutItemInBackpack()
-    if CursorHasItem() then
-        for bag = 1, 4 do
-            PutItemInBag(bag + 19)
-            if not CursorHasItem() then break end
-        end
-    end
-    if CursorHasItem() then
+    if not F.PutCursorItemInBags() then
         ClearCursor()
         return false
     end
@@ -2720,7 +2807,7 @@ function F.EquipSelectedSet()
         return set.items and set.items[slot]
     end
     local function Allowed(slot)
-        return not inCombat or slot >= 16
+        return not inCombat or F.IsWeaponSlot(slot)
     end
     -- Unequip slots the set leaves empty first (frees the off
     -- hand before a two-hander goes on, and so on).
@@ -2748,7 +2835,14 @@ function F.EquipSelectedSet()
                     PickupContainerItem(bag, bagSlot)
                     if CursorHasItem() then
                         PickupInventoryItem(slot)
-                        if CursorHasItem() then ClearCursor() end
+                        -- Cursor holds the item swapped out:
+                        -- bag it explicitly, ClearCursor can
+                        -- swap it straight back (see
+                        -- F.PutCursorItemInBags).
+                        if CursorHasItem() and
+                            not F.PutCursorItemInBags() then
+                            ClearCursor()
+                        end
                     end
                 else
                     -- Maybe it is equipped in the paired slot
@@ -2762,7 +2856,8 @@ function F.EquipSelectedSet()
                                 PickupInventoryItem(other)
                                 if CursorHasItem() then
                                     PickupInventoryItem(slot)
-                                    if CursorHasItem() then
+                                    if CursorHasItem() and
+                                        not F.PutCursorItemInBags() then
                                         ClearCursor()
                                     end
                                     swapped = true
@@ -3045,33 +3140,7 @@ function F.CreateSetButton(parent, text, x, y, width, onClick)
     label:SetTextColor(1, 0.82, 0.25)
     label:SetText(text)
     button.label = label
-    if holdToRepeat then
-        -- Hold to repeat: one step on press, then continuous
-        -- rotation/zoom while the mouse stays down.
-        button:SetScript("OnMouseDown", function(self, mouseButton)
-            if mouseButton == "LeftButton" then
-                self.holding = true
-                self.holdTime = 0
-                onClick()
-            end
-        end)
-        button:SetScript("OnMouseUp", function(self)
-            self.holding = false
-        end)
-        button:SetScript("OnUpdate", function(self, elapsed)
-            if self.holding then
-                self.holdTime = (self.holdTime or 0) + elapsed
-                if self.holdTime > 0.25 then
-                    onClick(elapsed)
-                end
-            end
-        end)
-        button:SetScript("OnHide", function(self)
-            self.holding = false
-        end)
-    else
-        button:SetScript("OnClick", onClick)
-    end
+    button:SetScript("OnClick", onClick)
     button:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
     end)
@@ -3814,7 +3883,9 @@ function F.CreateSetIconPicker()
         end
         pickerRestoreAt = nil
         self:Hide()
-        if UISpecialFrames and not pickerFrame:IsShown() then
+        local swapMenuFrame = _G["CharForeverSwapMenu"]
+        if UISpecialFrames and not pickerFrame:IsShown() and
+            not (swapMenuFrame and swapMenuFrame:IsShown()) then
             local found = false
             for _, name in ipairs(UISpecialFrames) do
                 if name == "CharForeverFrame" then
@@ -4465,6 +4536,12 @@ function F.GetPetButton(index)
             F.Print("Mounts cannot be summoned or dismissed in combat.")
             return
         end
+        if not self.summoned and
+            self.companionType == "MOUNT" and
+            type(IsIndoors) == "function" and IsIndoors() then
+            F.Print("Mounts cannot be summoned indoors.")
+            return
+        end
         if self.summoned then
             if self.companionType == "MOUNT" and
                 type(IsFlying) == "function" and IsFlying() then
@@ -4481,7 +4558,11 @@ function F.GetPetButton(index)
         if F.RefreshPets then F.RefreshPets() end
     end)
     button:SetScript("OnDragStart", function(self)
-        if InCombatLockdown() then return end
+        if InCombatLockdown() then
+            F.Print("Pets cannot be dragged to an action bar " ..
+                "in combat.")
+            return
+        end
         if type(PickupCompanion) == "function" then
             pcall(PickupCompanion, self.companionType,
                 self.companionIndex)
@@ -4539,8 +4620,14 @@ function F.SummonRandomCompanion(kind)
         end
     end
     if #candidates == 0 then
-        F.Print(kind == "MOUNT" and "No mounts learned yet." or
-            "No companions learned yet.")
+        if (count or 0) > 0 then
+            F.Print(kind == "MOUNT" and
+                "No other mount to summon." or
+                "No other companion to summon.")
+        else
+            F.Print(kind == "MOUNT" and "No mounts learned yet." or
+                "No companions learned yet.")
+        end
         return
     end
     pcall(CallCompanion, kind,
@@ -5098,6 +5185,13 @@ pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_MODEL_CHANGED")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_DISPLAYPOWER")
+-- Buffs/debuffs that move crit, spell power, haste or the
+-- green/red coloring without a UNIT_STATS-style event.
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_AURA")
+-- Trinket cooldown spiral starting while the sheet is open.
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "SPELL_UPDATE_COOLDOWN")
 
 -- The form event can fire a moment before the new model is
 -- ready, so refresh once immediately and again shortly
@@ -5147,8 +5241,12 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         end
         return
     end
-    if event == "BAG_UPDATE_COOLDOWN" then
+    if event == "BAG_UPDATE_COOLDOWN" or
+        event == "SPELL_UPDATE_COOLDOWN" then
         if frame and frame:IsShown() then F.RefreshEquipment() end
+        return
+    end
+    if event == "UNIT_AURA" and arg1 ~= "player" then
         return
     end
     if event == "MODIFIER_STATE_CHANGED" then
