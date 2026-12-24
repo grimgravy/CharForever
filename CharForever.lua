@@ -1,9 +1,9 @@
--- CharForever 1.3.25
+-- CharForever 1.3.26
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.25"
+local VERSION = "1.3.26"
 local ADDON = "CharForever"
 
 local frame
@@ -1523,12 +1523,13 @@ local function BuildStats()
         Row(general, "Rested", Num(rested))
     end
     Row(general, "Average Item Level", AverageItemLevel())
-    local _, armor = Call(UnitArmor, "player")
+    local armorBase, armor, _, armorPos, armorNeg = Call(UnitArmor, "player")
     local playerLevel = Call(UnitLevel, "player") or 80
     local armorTip = GlobalTip("STAT_ARMOR_TOOLTIP",
         "Reduces Physical Damage taken by %.2f%%",
         ArmorReduction(armor, playerLevel))
-    Row(general, "Armor", Num(armor), armorTip)
+    Row(general, "Armor", Num(armor), armorTip,
+        BonusColor(armorBase, armor, armorPos, armorNeg))
 
     local primary = Section("Base Stats")
     local names = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
@@ -1598,10 +1599,8 @@ local function BuildStats()
         Row(primary, names[i], Num(primaryValues[i]), PrimaryTip(i),
             primaryColors[i])
     end
-    local armorBase, armorEffective, _, armorPos, armorNeg =
-        Call(UnitArmor, "player")
-    Row(primary, "Armor", Num(armorEffective), armorTip,
-        BonusColor(armorBase, armorEffective, armorPos, armorNeg))
+    Row(primary, "Armor", Num(armor), armorTip,
+        BonusColor(armorBase, armor, armorPos, armorNeg))
 
     local melee = Section("Melee")
     local lowDmg, hiDmg, offLow, offHi = Call(UnitDamage, "player")
@@ -1707,7 +1706,8 @@ local function BuildStats()
             (manaRegen or 0) * 5, (manaRegenCasting or 0) * 5))
 
     local defense = Section("Defense")
-    Row(defense, "Armor", Num(armor), armorTip)
+    Row(defense, "Armor", Num(armor), armorTip,
+        BonusColor(armorBase, armor, armorPos, armorNeg))
     local defBase, defMod = Call(UnitDefense, "player")
     local defenseSkill = (defBase or 0) + (defMod or 0)
     local defenseExtra = math.max(0, defenseSkill - playerLevel * 5)
@@ -1774,12 +1774,12 @@ local function GetStatRow(index)
     row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
     row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.label:SetPoint("LEFT", 8, 0)
-    row.label:SetWidth(116)
+    row.label:SetWidth(104)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
-    row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.value:SetPoint("RIGHT", -8, 0)
-    row.value:SetWidth(80)
+    row.value:SetWidth(92)
     row.value:SetJustifyH("RIGHT")
     row.value:SetWordWrap(false)
     row.arrow = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
