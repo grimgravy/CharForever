@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.7
+Version: 1.4.8
 
 ## Install
 
@@ -21,7 +21,10 @@ Version: 1.4.7
 
 ## Features
 
-- Character name title, race/class/level in gold, clean portrait (no ring over the photo).
+- Character name title, race/class/level in gold with your
+  GearScore beside it (quality-bracket colored, from the
+  GearScore addon when loaded), clean portrait (no ring
+  over the photo).
 - Equipment columns left and right of the model, weapons below,
   quality borders, stack counts, durability %, cooldown spiral.
 - 3D model: drag to rotate, mouse wheel or magnifier buttons to zoom,
@@ -89,7 +92,7 @@ Version: 1.4.7
   in combat.
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
-  armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
+  GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
   Skills, Pets, Reputation (expandable faction list with
   standing and progress) and Currency (honor, arena points,
@@ -173,7 +176,16 @@ Version: 1.4.7
 - Talents, glyphs and PvP tabs of the default window are
   not replaced; they still open normally.
 - Average item level is the mean of equipped items (shirt
-  excluded), not a gear score.
+  excluded). GearScore prefers the GearScore addon's own
+  number through its global API (`GearScore_GetScore`,
+  per-item `GearScore_GetItemScore`, fork variants and
+  `GS_Data`, all guarded; GearScore/GearScoreLite/
+  GearScore2 are OptionalDeps so they load first), and
+  falls back to the classic GearScoreLite formula when
+  the addon is absent or does not answer. It shows in
+  the General stats and beside race/class/level, colored
+  by the 1000-point quality brackets, and refreshes when
+  equipment changes.
 - 1.4.1 fixes a Lua error ("main function has more than 200
   local variables") by keeping all addon functions in one
   table instead of as individual locals; no behavior change.
@@ -235,3 +247,7 @@ the list (Alt+click a list item equips it).
 - 1.4.7: fractional stat changes in the Shift comparison
   (weapon DPS) now show one decimal place, e.g.
   -67.1 Damage Per Second instead of -67.053558349609.
+- 1.4.8: GearScore now shows in the character interface:
+  beside race/class/level in the header and as a General
+  stat row, using the GearScore addon's own API/global
+  when loaded, with the classic formula as fallback.

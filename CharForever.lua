@@ -1,10 +1,10 @@
--- CharForever 1.4.7
+-- CharForever 1.4.8
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.7"
+local VERSION = "1.4.8"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -1576,6 +1576,182 @@ function F.AverageItemLevel()
 end
 
 
+-- GearScore --------------------------------------------------
+-- Alan runs the GearScore addon itself, so prefer its own
+-- number (same value its tooltips/character frame show)
+-- through whichever global API that build exposes:
+-- GearScore/GearScoreLite expose GearScore_GetScore(name,
+-- unit) and GearScore_GetItemScore(link, ...), some forks
+-- use GS_* names or a table with GetScore, and the full
+-- GearScore keeps GS_Data[realm][name].GearScore. Every
+-- call is pcall-guarded with several argument shapes, since
+-- forks differ. If none answers (addon disabled/absent),
+-- fall back to the classic GearScoreLite formula so the
+-- score still shows: ((itemLevel - A) / B) * slotMod *
+-- 1.8618, A/B by quality and item level bracket, floored
+-- per item (a 200 epic two-hander scores 621, like the
+-- addon). Shirt (4) and tabard (19) never count.
+function F.GearScore()
+    local function ScoreNumber(value)
+        value = tonumber(value)
+        if value and value > 0 then
+            return math.floor(value)
+        end
+        return nil
+    end
+    local function TryCall(fn, ...)
+        if type(fn) ~= "function" then return nil end
+        local ok, score = pcall(fn, ...)
+        if ok then return ScoreNumber(score) end
+        return nil
+    end
+    local playerName = UnitName("player") or ""
+    local score
+    local apiNames = {
+        "GearScore_GetScore", "GearScore_GetGearScore",
+        "GearScore_GetPlayerScore", "GearScoreLite_GetScore",
+        "GS_GetScore", "GS_GetGearScore", "GetGearScore",
+    }
+    for _, apiName in ipairs(apiNames) do
+        local fn = _G[apiName]
+        score = TryCall(fn, playerName, "player") or
+            TryCall(fn, "player") or TryCall(fn, playerName)
+        if score then break end
+    end
+    if not score then
+        local tables = { "GearScore", "GearScoreLite",
+            "GearScore2", "TT_GS" }
+        for _, tableName in ipairs(tables) do
+            local addonTable = _G[tableName]
+            if type(addonTable) == "table" then
+                local method = addonTable.GetScore or
+                    addonTable.GetGearScore or addonTable.Score
+                score = TryCall(method, addonTable, "player") or
+                    TryCall(method, addonTable, playerName, "player") or
+                    TryCall(method, "player")
+                if score then break end
+            end
+        end
+    end
+    if not score and type(_G.GS_Data) == "table" then
+        local realm = GetRealmName and GetRealmName()
+        local record = realm and _G.GS_Data[realm] and
+            _G.GS_Data[realm][playerName] or _G.GS_Data[playerName]
+        if type(record) == "table" then
+            score = ScoreNumber(record.GearScore) or
+                ScoreNumber(record.Score) or
+                ScoreNumber(record.gearScore)
+        end
+    end
+    if score then return score, true end
+
+    -- Per-item API of the GearScore addon, summed.
+    local itemApiNames = {
+        "GearScore_GetItemScore", "GearScoreLite_GetItemScore",
+        "GS_GetItemScore",
+    }
+    for _, apiName in ipairs(itemApiNames) do
+        local fn = _G[apiName]
+        if type(fn) == "function" then
+            local total, counted = 0, 0
+            for slot = 1, 18 do
+                if slot ~= 4 then
+                    local link = GetInventoryItemLink("player", slot)
+                    if link then
+                        local _, _, quality, itemLevel, _, _, _, _,
+                            equipLoc = GetItemInfo(link)
+                        local itemScore = TryCall(fn, link) or
+                            TryCall(fn, link, itemLevel, quality,
+                                equipLoc)
+                        if itemScore then
+                            total = total + itemScore
+                            counted = counted + 1
+                        end
+                    end
+                end
+            end
+            if counted > 0 and total > 0 then
+                return total, true
+            end
+        end
+    end
+
+    -- Classic GearScoreLite formula fallback.
+    local slotMods = {
+        [1] = 1, [2] = 0.5625, [3] = 0.75, [5] = 1,
+        [6] = 0.75, [7] = 1, [8] = 0.75, [9] = 0.5625,
+        [10] = 0.75, [11] = 0.5625, [12] = 0.5625,
+        [13] = 0.5625, [14] = 0.5625, [15] = 0.5625,
+        [16] = 1, [17] = 1, [18] = 0.3164,
+    }
+    local total, counted = 0, 0
+    for slot = 1, 18 do
+        local slotMod = slotMods[slot]
+        local link = slotMod and
+            GetInventoryItemLink("player", slot)
+        if link then
+            local _, _, quality, itemLevel, _, _, _, _,
+                equipLoc = GetItemInfo(link)
+            if quality and itemLevel then
+                if equipLoc == "INVTYPE_2HWEAPON" then
+                    slotMod = 2
+                end
+                local a, b, scale
+                if itemLevel >= 120 then
+                    if quality >= 4 then
+                        a, b = 91.45, 0.65
+                    elseif quality == 3 then
+                        a, b = 81.375, 0.8125
+                    else
+                        a, b = 73, 1
+                    end
+                else
+                    if quality >= 4 then
+                        a, b = 26, 1.2
+                    elseif quality == 3 then
+                        a, b = 0.75, 1.8
+                    else
+                        a, b = 8, 2
+                    end
+                end
+                if quality == 5 then scale = 1.3 end
+                local itemScore = ((itemLevel - a) / b) *
+                    slotMod * 1.8618 * (scale or 1)
+                if itemScore > 0 then
+                    total = total + math.floor(itemScore)
+                    counted = counted + 1
+                end
+            end
+        end
+    end
+    if counted == 0 then return nil, false end
+    return total, false
+end
+
+-- GearScore color: the addon's own GearScore_GetQuality
+-- when present, else the classic 1000-point quality
+-- brackets (gray/white/green/blue/purple/orange).
+function F.GearScoreColor(score)
+    if not score then return { 1, 1, 1 } end
+    local qualityFn = _G.GearScore_GetQuality or _G.GS_GetQuality
+    if type(qualityFn) == "function" then
+        local ok, r, g, b = pcall(qualityFn, score)
+        if ok and type(r) == "number" and type(g) == "number" and
+            type(b) == "number" and r >= 0 and r <= 1 and
+            g >= 0 and g <= 1 and b >= 0 and b <= 1 then
+            return { r, g, b }
+        end
+    end
+    local bracket = math.floor(score / 1000)
+    if bracket > 5 then bracket = 5 end
+    local colors = _G.ITEM_QUALITY_COLORS
+    if colors and colors[bracket] then
+        local c = colors[bracket]
+        return { c.r, c.g, c.b }
+    end
+    return { 1, 1, 1 }
+end
+
 -- Exact Blizzard-style stat tooltip helpers. Prefer the client's
 -- own GlobalStrings (localized, exact wording) when present;
 -- fall back to the English 3.3.5 wording with the same values.
@@ -1629,6 +1805,7 @@ function F.BuildStats()
         ["General|Experience"] = "Experience earned toward the next level.",
         ["General|Rested"] = "Rested experience: kills grant bonus experience until this runs out.",
         ["General|Average Item Level"] = "The average item level of your equipped gear (shirt excluded). Higher usually means stronger gear.",
+        ["General|GearScore"] = "Your GearScore from the GearScore addon when it is loaded, otherwise the classic GearScore formula.",
         ["General|Armor"] = "Reduces physical damage taken. More armor means less physical damage.",
         ["Base Stats|Strength"] = "Increases melee attack power for most classes and how much you can block with a shield.",
         ["Base Stats|Agility"] = "Increases attack power for agility classes, critical strike chance, armor and dodge.",
@@ -1722,6 +1899,13 @@ function F.BuildStats()
         Row(general, "Rested", F.Num(rested))
     end
     Row(general, "Average Item Level", F.AverageItemLevel())
+    local gearScore, gearScoreFromAddon = F.GearScore()
+    Row(general, "GearScore", gearScore or "-",
+        gearScoreFromAddon and
+            "Your GearScore, from the GearScore addon." or
+            "Your GearScore, by the classic GearScore formula " ..
+            "(the GearScore addon did not answer).",
+        F.GearScoreColor(gearScore))
     local armorBase, armor, _, armorPos, armorNeg = F.Call(UnitArmor, "player")
     local playerLevel = F.Call(UnitLevel, "player") or 80
     local armorTip = F.GlobalTip("STAT_ARMOR_TOOLTIP",
@@ -2981,8 +3165,19 @@ function F.RefreshHeader()
     local level = UnitLevel("player") or 1
     if titleText then titleText:SetText(name) end
     if classText then
-        classText:SetText(raceName .. " " .. className ..
-            " - Level " .. level)
+        local header = raceName .. " " .. className ..
+            " - Level " .. level
+        local gearScore = F.GearScore()
+        if gearScore then
+            local c = F.GearScoreColor(gearScore)
+            header = header .. "  |cff" ..
+                string.format("%02x%02x%02x",
+                    math.floor(c[1] * 255 + 0.5),
+                    math.floor(c[2] * 255 + 0.5),
+                    math.floor(c[3] * 255 + 0.5)) ..
+                "GearScore " .. gearScore .. "|r"
+        end
+        classText:SetText(header)
     end
     if versionText then
         versionText:SetText("|cff888888v" .. VERSION .. "|r")
