@@ -1,9 +1,9 @@
--- CharForever 1.3.7
+-- CharForever 1.3.8
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.7"
+local VERSION = "1.3.8"
 local ADDON = "CharForever"
 
 local frame
@@ -19,6 +19,14 @@ local panels = {}
 local currentTab = "character"
 local rotation = 0
 local zoom = 0.45
+-- PlayerModel meshes sit slightly left of their frame center;
+-- this constant horizontal offset (positive Y moves the mesh
+-- right) cancels that at every zoom level, so zooming grows
+-- toward the center of the paperdoll instead of drifting left.
+-- The model frame itself is already anchored symmetrically
+-- (46 / -46) between the equipment columns, and the doll does
+-- not move when the side panel opens or closes.
+local MODEL_CENTER_Y = 0.10
 local draggingModel = false
 local lastCursorX = 0
 local originalToggleCharacter
@@ -1746,7 +1754,7 @@ RefreshModel = function()
         model:SetUnit("player")
         model:SetRotation(rotation)
         if model.SetModelScale then model:SetModelScale(1.25) end
-        model:SetPosition(zoom, 0, -0.05)
+        model:SetPosition(zoom, MODEL_CENTER_Y, -0.05)
     end
 end
 
@@ -3185,7 +3193,7 @@ local function CreateMainFrame()
     end)
     model:SetScript("OnMouseWheel", function(self, delta)
         zoom = math.max(-1.2, math.min(0.8, zoom + delta * 0.12))
-        self:SetPosition(zoom, 0, -0.05)
+        self:SetPosition(zoom, MODEL_CENTER_Y, -0.05)
     end)
     model:EnableMouseWheel(true)
 
@@ -3216,11 +3224,11 @@ local function CreateMainFrame()
     modelButtonRow:SetPoint("TOP", frame, "TOP", -90, -64)
     CreateModelButton(modelButtonRow, "zoomin", 0, 0, function(elapsed)
         zoom = math.min(0.8, zoom + (elapsed and elapsed * 0.9 or 0.15))
-        model:SetPosition(zoom, 0, -0.05)
+        model:SetPosition(zoom, MODEL_CENTER_Y, -0.05)
     end, "Zoom in (hold)", true)
     CreateModelButton(modelButtonRow, "zoomout", 30, 0, function(elapsed)
         zoom = math.max(-1.2, zoom - (elapsed and elapsed * 0.9 or 0.15))
-        model:SetPosition(zoom, 0, -0.05)
+        model:SetPosition(zoom, MODEL_CENTER_Y, -0.05)
     end, "Zoom out (hold)", true)
     CreateModelButton(modelButtonRow, "rotleft", 60, 0, function(elapsed)
         rotation = rotation - (elapsed and elapsed * 2.0 or 0.35)

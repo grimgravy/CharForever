@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.7
+Version: 1.3.8
 
 ## Install
 
@@ -27,7 +27,9 @@ Version: 1.3.7
 - 3D model: drag to rotate, mouse wheel or magnifier buttons to zoom,
   arrow buttons to rotate and circular arrow to reset. Hold a
   magnifier or arrow button down to keep zooming/rotating
-  continuously; reset is a single click. The five gold
+  continuously; reset is a single click. The model stays
+  centered between the equipment columns at every zoom
+  level, with the side panel open or collapsed. The five gold
   FontAwesome buttons sit in a row centered under the class/level
   line at the top of the window, recentering when the side panel
   is collapsed (icons in `media/`).
