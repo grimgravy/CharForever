@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.11
+Version: 1.4.12
 
 ## Install
 
@@ -101,7 +101,7 @@ Version: 1.4.11
   movement speed, level, experience, rested, average item level,
   GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
-  Skills, Pets, Reputation (expandable faction list with
+  Skills, Pets & Mounts, Reputation (expandable faction list with
   standing and progress) and Currency (honor, arena points,
   lifetime kills and tokens).
 - Skills tab listing professions, secondary skills, weapon
@@ -110,15 +110,22 @@ Version: 1.4.11
   profession rank title (Apprentice to Grand Master), progress
   bar, maxed highlighting, green/red bonus coloring and the
   skill description on hover.
-- Pets tab listing learned companions and mounts as clickable
-  icons (summoned one highlighted green): click to summon or
-  dismiss (companions can be summoned and dismissed in
-  combat, including with **Random Pet**; mounts keep the
-  combat, flying and indoors restrictions), drag an icon to
-  an action bar, or use the
-  **Random Pet** / **Random Mount** buttons. The header shows
-  companion/mount counts and your active hunter/warlock pet
-  (family, level and happiness) when you have one out.
+- Pets & Mounts tab with separate **Pets** and **Mounts**
+  sections (toggle buttons with icons and counts at the top;
+  the last section used is remembered). Each section has a
+  visual preview above its icon grid: a 3D model of the
+  selected companion/mount when the client can show one
+  (drag the visual to rotate it; big icon as fallback), its
+  name and Active status, and **Summon**/**Dismiss** plus
+  **Random Pet** / **Random Mount** for the current section.
+  Hovering a grid icon previews it, clicking summons or
+  dismisses it (summoned one highlighted green, selected one
+  gold; companions can be summoned and dismissed in combat,
+  including with **Random Pet**; mounts keep the combat,
+  flying and indoors restrictions), and dragging an icon
+  puts it on an action bar. The header shows companion/mount
+  counts and your active hunter/warlock pet (family, level
+  and happiness) when you have one out.
 - Equipment Sets tab with an "Equipment Sets" title bar and set
   icons on top, like Forever. **+ New Set** opens a popup like
   the Blizzard Gear Manager: set name (16 characters max), a
@@ -170,7 +177,8 @@ Version: 1.4.11
 - `/charforever sets` — open the Equipment Sets tab
 - `/charforever titles` — open the Titles tab
 - `/charforever skills` — open the Skills tab
-- `/charforever pets` — open the Pets tab
+- `/charforever pets` — open the Pets & Mounts tab on Pets
+- `/charforever mounts` — open the Pets & Mounts tab on Mounts
 - `/charforever default` — open the original character window
 - `/charforever scale 0.5-1.5` — set window scale
 - `/charforever reset` — reset position and scale
@@ -289,3 +297,15 @@ the list (Alt+click a list item equips it).
   is refused with a chat message; plain right-click,
   Alt swap/flyout/bag icon and Shift hover compare are
   unchanged.
+- 1.4.12: Pets and Mounts are separate sections in their tab
+  (Pets / Mounts toggle with icons and counts, remembered in
+  SavedVariables), each with a visual preview of the selected
+  companion/mount above the icon grid: 3D model when the
+  client supports SetCreature (guarded, drag to rotate),
+  big icon otherwise, name, Active status, Summon/Dismiss
+  and Random for the current section. Hovering an icon
+  previews it; click summon/dismiss, drag to an action bar,
+  combat/flying/indoors rules and the active hunter/warlock
+  pet header are unchanged. `/charforever mounts` opens the
+  Mounts section directly (switching section when the tab is
+  already open instead of closing it).

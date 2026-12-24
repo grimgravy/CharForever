@@ -1,10 +1,10 @@
--- CharForever 1.4.11
+-- CharForever 1.4.12
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.11"
+local VERSION = "1.4.12"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -75,6 +75,7 @@ function F.GetDB()
         db.useEquipmentManager = false
     end
     if db.sidePanelOpen == nil then db.sidePanelOpen = true end
+    if db.petsSection ~= "MOUNT" then db.petsSection = "CRITTER" end
     return db
 end
 
@@ -4468,9 +4469,11 @@ end
 -- Skills lists every skill line from the default Skills tab
 -- (professions, secondary skills, weapon skills, class skills
 -- and languages) with rank, progress bar and expandable
--- headers. Pets lists learned companions and mounts as
--- clickable icons: click to summon/dismiss, drag to put the
--- companion on an action bar. All 3.3.5 APIs are guarded.
+-- headers. Pets & Mounts are separate sections (toggle at
+-- the top of the tab), each with a visual preview of the
+-- selected companion/mount above its icon grid: click an
+-- icon to summon/dismiss, drag to put it on an action bar.
+-- All 3.3.5 APIs are guarded.
 
 local skillRows = {}
 local skillsChild, skillsSummaryText
@@ -4775,10 +4778,15 @@ function F.GetPetHeader(index)
     header.bg = header:CreateTexture(nil, "BACKGROUND")
     header.bg:SetAllPoints(header)
     header.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    header.icon = header:CreateTexture(nil, "ARTWORK")
+    header.icon:SetWidth(18)
+    header.icon:SetHeight(18)
+    header.icon:SetPoint("LEFT", header, "LEFT", 6, 0)
+    header.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     header.label = header:CreateFontString(nil, "OVERLAY",
         "GameFontNormal")
-    header.label:SetPoint("LEFT", header, "LEFT", 8, 0)
-    header.label:SetWidth(196)
+    header.label:SetPoint("LEFT", header, "LEFT", 30, 0)
+    header.label:SetWidth(176)
     header.label:SetJustifyH("LEFT")
     header.label:SetTextColor(1, 0.82, 0.25)
     petHeaders[index] = header
@@ -4822,33 +4830,11 @@ function F.GetPetButton(index)
     button.label:SetTextColor(0.92, 0.85, 0.65)
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnClick", function(self)
-        -- Companions may be summoned/dismissed in combat;
-        -- mounts keep the combat restriction.
-        if InCombatLockdown() and
-            self.companionType == "MOUNT" then
-            F.Print("Mounts cannot be summoned or dismissed in combat.")
-            return
+        if F.SelectPetPreview then F.SelectPetPreview(self) end
+        if F.ToggleCompanion then
+            F.ToggleCompanion(self.companionType,
+                self.companionIndex, self.summoned)
         end
-        if not self.summoned and
-            self.companionType == "MOUNT" and
-            type(IsIndoors) == "function" and IsIndoors() then
-            F.Print("Mounts cannot be summoned indoors.")
-            return
-        end
-        if self.summoned then
-            if self.companionType == "MOUNT" and
-                type(IsFlying) == "function" and IsFlying() then
-                F.Print("Land before dismissing your mount.")
-                return
-            end
-            if type(DismissCompanion) == "function" then
-                pcall(DismissCompanion, self.companionType)
-            end
-        elseif type(CallCompanion) == "function" then
-            pcall(CallCompanion, self.companionType,
-                self.companionIndex)
-        end
-        if F.RefreshPets then F.RefreshPets() end
     end)
     button:SetScript("OnDragStart", function(self)
         if InCombatLockdown() then
@@ -4862,6 +4848,7 @@ function F.GetPetButton(index)
         end
     end)
     button:SetScript("OnEnter", function(self)
+        if F.SelectPetPreview then F.SelectPetPreview(self) end
         self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText(self.companionName or "Pet",
@@ -4879,6 +4866,139 @@ function F.GetPetButton(index)
     end)
     petButtons[index] = button
     return button
+end
+
+
+-- Summon/dismiss shared by the grid icons and the preview
+-- button. Companions may be summoned/dismissed in combat;
+-- mounts keep the combat/flying/indoors restrictions.
+function F.ToggleCompanion(kind, index, summoned)
+    if not kind or not index then return end
+    if InCombatLockdown() and kind == "MOUNT" then
+        F.Print("Mounts cannot be summoned or dismissed in combat.")
+        return
+    end
+    if not summoned and kind == "MOUNT" and
+        type(IsIndoors) == "function" and IsIndoors() then
+        F.Print("Mounts cannot be summoned indoors.")
+        return
+    end
+    if summoned then
+        if kind == "MOUNT" and type(IsFlying) == "function" and
+            IsFlying() then
+            F.Print("Land before dismissing your mount.")
+            return
+        end
+        if type(DismissCompanion) == "function" then
+            pcall(DismissCompanion, kind)
+        end
+    elseif type(CallCompanion) == "function" then
+        pcall(CallCompanion, kind, index)
+    end
+    if F.RefreshPets then F.RefreshPets() end
+end
+
+-- Visual preview at the top of the Pets & Mounts tab: a 3D
+-- model of the selected companion/mount when the client can
+-- show one (PlayerModel:SetCreature, guarded), with the big
+-- icon as fallback, plus name, status and Summon/Dismiss.
+function F.UpdatePetPreview(entry, kind)
+    if not F.petPreview then return end
+    local preview = F.petPreview
+    F.petPreviewEntry = entry
+    F.petPreviewKind = kind
+    local isMount = kind == "MOUNT"
+    local fallback = isMount and
+        "Interface\\Icons\\Ability_Mount_RidingHorse" or
+        "Interface\\Icons\\INV_Box_PetCarrier_01"
+    if not entry then
+        preview.icon:SetTexture(fallback)
+        preview.icon:Show()
+        if preview.model then preview.model:Hide() end
+        preview.name:SetText(isMount and "No mounts" or "No pets")
+        preview.status:SetText(isMount and
+            "No mounts learned yet." or
+            "No companions learned yet.")
+        preview.status:SetTextColor(0.78, 0.72, 0.58)
+        if preview.summonButton then
+            preview.summonButton.label:SetText("Summon")
+        end
+        return
+    end
+    preview.icon:SetTexture(entry.icon or fallback)
+    local modelShown = false
+    if preview.model and tonumber(entry.creatureID) and
+        tonumber(entry.creatureID) > 0 and
+        preview.model.SetCreature then
+        local ok = pcall(preview.model.SetCreature,
+            preview.model, entry.creatureID)
+        if ok then
+            preview.model:Show()
+            if preview.model.SetFacing then
+                pcall(preview.model.SetFacing, preview.model,
+                    F.petPreviewFacing or 0.6)
+            end
+            if preview.model.SetPosition then
+                pcall(preview.model.SetPosition, preview.model,
+                    0, 0, 0)
+            end
+            modelShown = true
+        end
+    end
+    if modelShown then
+        preview.icon:Hide()
+    else
+        if preview.model then preview.model:Hide() end
+        preview.icon:Show()
+    end
+    preview.name:SetText(entry.name or "")
+    if entry.summoned then
+        preview.status:SetText((isMount and "Mount" or "Companion") ..
+            " - Active")
+        preview.status:SetTextColor(0.2, 1, 0.2)
+    else
+        preview.status:SetText(isMount and "Mount" or "Companion")
+        preview.status:SetTextColor(0.78, 0.72, 0.58)
+    end
+    if preview.summonButton then
+        preview.summonButton.label:SetText(entry.summoned and
+            "Dismiss" or "Summon")
+    end
+end
+
+-- Hovering/clicking a grid icon selects it in the preview
+-- (remembered per section) and moves the gold border.
+function F.SelectPetPreview(button)
+    if not button or not button.companionType then return end
+    F.petSelected = F.petSelected or {}
+    F.petSelected[button.companionType] = button.companionIndex
+    F.UpdatePetPreview({
+        index = button.companionIndex,
+        name = button.companionName,
+        icon = button.companionIcon,
+        creatureID = button.creatureID,
+        summoned = button.summoned,
+    }, button.companionType)
+    for _, other in ipairs(petButtons) do
+        if other:IsShown() and not other.summoned then
+            other:SetBackdropBorderColor(
+                other == button and 1 or 0.34,
+                other == button and 0.82 or 0.27,
+                other == button and 0.25 or 0.17, 1)
+        end
+    end
+end
+
+-- Open the tab on a given section (slash commands); already
+-- open on the tab just switches section instead of closing.
+function F.OpenPetsSection(kind)
+    F.petSection = kind == "MOUNT" and "MOUNT" or "CRITTER"
+    F.GetDB().petsSection = F.petSection
+    if frame and frame:IsShown() and currentTab == "pets" then
+        if F.RefreshPets then F.RefreshPets() end
+    else
+        F.ToggleCharForever("pets")
+    end
 end
 
 function F.SummonRandomCompanion(kind)
@@ -4938,6 +5058,42 @@ F.RefreshPets = function()
         end
     end
 
+    -- Separate Pets / Mounts sections: the toggle at the top
+    -- picks which one fills the preview + grid below.
+    local sectionKind = F.petSection or F.GetDB().petsSection
+    if sectionKind ~= "MOUNT" then sectionKind = "CRITTER" end
+    F.petSection = sectionKind
+    local section = sectionKind == "MOUNT" and {
+        kind = "MOUNT", title = "Mounts",
+        empty = "No mounts learned yet.",
+        fallback = "Interface\\Icons\\Ability_Mount_RidingHorse",
+    } or {
+        kind = "CRITTER", title = "Pets",
+        empty = "No companions learned yet.",
+        fallback = "Interface\\Icons\\INV_Box_PetCarrier_01",
+    }
+
+    if F.petToggleButtons then
+        for kind, toggle in pairs(F.petToggleButtons) do
+            local selected = kind == sectionKind
+            toggle.label:SetText((kind == "MOUNT" and "Mounts" or
+                "Pets") .. " (" .. counts[kind] .. ")")
+            toggle:SetBackdropBorderColor(
+                selected and 1 or 0.34,
+                selected and 0.82 or 0.27,
+                selected and 0.25 or 0.17, 1)
+            toggle:SetBackdropColor(
+                selected and 0.25 or 0.08,
+                selected and 0.19 or 0.06,
+                selected and 0.07 or 0.04, 1)
+        end
+    end
+    if F.petPreview and F.petPreview.randomButton then
+        F.petPreview.randomButton.label:SetText(
+            sectionKind == "MOUNT" and "Random Mount" or
+            "Random Pet")
+    end
+
     if petsSummaryText then
         local summary = counts.CRITTER .. " companions - " ..
             counts.MOUNT .. " mounts"
@@ -4957,128 +5113,276 @@ F.RefreshPets = function()
                 end
             end
         else
-            summary = summary .. "\nClick to summon, drag to a bar."
+            summary = summary ..
+                "\nHover to preview, click to summon."
         end
         petsSummaryText:SetText(summary)
     end
 
-    local sections = {
-        { kind = "CRITTER", title = "Companions",
-            empty = "No companions learned yet.",
-            fallback = "Interface\\Icons\\INV_Box_PetCarrier_01" },
-        { kind = "MOUNT", title = "Mounts",
-            empty = "No mounts learned yet.",
-            fallback = "Interface\\Icons\\Ability_Mount_RidingHorse" },
-    }
+    local entries = {}
+    if type(GetCompanionInfo) == "function" then
+        for i = 1, counts[section.kind] do
+            local ok, creatureID, name, spellID, icon, summoned =
+                pcall(GetCompanionInfo, section.kind, i)
+            if ok and name then
+                entries[#entries + 1] = {
+                    index = i, name = name, icon = icon,
+                    creatureID = creatureID, spellID = spellID,
+                    summoned = summoned and true or false,
+                }
+            end
+        end
+    end
+    table.sort(entries, function(a, b)
+        if a.summoned ~= b.summoned then return a.summoned end
+        return string.lower(a.name) < string.lower(b.name)
+    end)
+
+    -- Preview selection: the remembered pick for this section,
+    -- else the summoned one, else the first in the grid.
+    F.petSelected = F.petSelected or {}
+    local selectedEntry
+    for _, entry in ipairs(entries) do
+        if entry.index == F.petSelected[section.kind] then
+            selectedEntry = entry
+            break
+        end
+    end
+    if not selectedEntry then
+        for _, entry in ipairs(entries) do
+            if entry.summoned then
+                selectedEntry = entry
+                break
+            end
+        end
+    end
+    selectedEntry = selectedEntry or entries[1]
+    if selectedEntry then
+        F.petSelected[section.kind] = selectedEntry.index
+    end
+    F.UpdatePetPreview(selectedEntry, section.kind)
+
     local y, buttonIndex, headerIndex = -8, 0, 0
-    for _, section in ipairs(sections) do
+    headerIndex = headerIndex + 1
+    local header = F.GetPetHeader(headerIndex)
+    header:ClearAllPoints()
+    header:SetPoint("TOPLEFT", petsChild, "TOPLEFT", 6, y)
+    header.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+    header.icon:SetTexture(section.fallback)
+    header.icon:Show()
+    header.label:SetPoint("LEFT", header, "LEFT", 30, 0)
+    header.label:SetTextColor(1, 0.82, 0.25)
+    header.label:SetText(section.title .. " (" ..
+        counts[section.kind] .. ")")
+    header:Show()
+    y = y - 28
+
+    if #entries == 0 then
         headerIndex = headerIndex + 1
-        local header = F.GetPetHeader(headerIndex)
-        header:ClearAllPoints()
-        header:SetPoint("TOPLEFT", petsChild, "TOPLEFT", 6, y)
-        header.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
-        header.label:SetTextColor(1, 0.82, 0.25)
-        header.label:SetText(section.title .. " (" ..
-            counts[section.kind] .. ")")
-        header:Show()
+        local empty = F.GetPetHeader(headerIndex)
+        empty:ClearAllPoints()
+        empty:SetPoint("TOPLEFT", petsChild, "TOPLEFT", 6, y)
+        empty.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+        empty.icon:Hide()
+        empty.label:SetPoint("LEFT", empty, "LEFT", 8, 0)
+        empty.label:SetTextColor(0.78, 0.72, 0.58)
+        empty.label:SetText(section.empty)
+        empty:Show()
         y = y - 28
-
-        local entries = {}
-        if type(GetCompanionInfo) == "function" then
-            for i = 1, counts[section.kind] do
-                local ok, _, name, _, icon, summoned =
-                    pcall(GetCompanionInfo, section.kind, i)
-                if ok and name then
-                    entries[#entries + 1] = {
-                        index = i, name = name, icon = icon,
-                        summoned = summoned and true or false,
-                    }
-                end
+    else
+        for position, entry in ipairs(entries) do
+            buttonIndex = buttonIndex + 1
+            local button = F.GetPetButton(buttonIndex)
+            local column = (position - 1) % 4
+            local row = math.floor((position - 1) / 4)
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", petsChild, "TOPLEFT",
+                6 + column * 54, y - row * 64)
+            button.companionType = section.kind
+            button.companionIndex = entry.index
+            button.companionName = entry.name
+            button.companionIcon = entry.icon or section.fallback
+            button.creatureID = entry.creatureID
+            button.summoned = entry.summoned
+            button.icon:SetTexture(entry.icon or section.fallback)
+            button.label:SetText(entry.name)
+            button.label:SetFontObject("GameFontNormalSmall")
+            local fontFile, _, fontFlags = button.label:GetFont()
+            if fontFile then
+                button.label:SetFont(fontFile,
+                    #entry.name > 18 and 8 or 9, fontFlags)
             end
-        end
-        table.sort(entries, function(a, b)
-            if a.summoned ~= b.summoned then return a.summoned end
-            return string.lower(a.name) < string.lower(b.name)
-        end)
-
-        if #entries == 0 then
-            headerIndex = headerIndex + 1
-            local empty = F.GetPetHeader(headerIndex)
-            empty:ClearAllPoints()
-            empty:SetPoint("TOPLEFT", petsChild, "TOPLEFT", 6, y)
-            empty.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
-            empty.label:SetTextColor(0.78, 0.72, 0.58)
-            empty.label:SetText(section.empty)
-            empty:Show()
-            y = y - 28
-        else
-            for position, entry in ipairs(entries) do
-                buttonIndex = buttonIndex + 1
-                local button = F.GetPetButton(buttonIndex)
-                local column = (position - 1) % 4
-                local row = math.floor((position - 1) / 4)
-                button:ClearAllPoints()
-                button:SetPoint("TOPLEFT", petsChild, "TOPLEFT",
-                    6 + column * 54, y - row * 64)
-                button.companionType = section.kind
-                button.companionIndex = entry.index
-                button.companionName = entry.name
-                button.summoned = entry.summoned
-                button.icon:SetTexture(entry.icon or section.fallback)
-                button.label:SetText(entry.name)
-                button.label:SetFontObject("GameFontNormalSmall")
-                local fontFile, _, fontFlags = button.label:GetFont()
-                if fontFile then
-                    button.label:SetFont(fontFile,
-                        #entry.name > 18 and 8 or 9, fontFlags)
-                end
-                if entry.summoned then
-                    button:SetBackdropBorderColor(0.2, 1, 0.2, 1)
-                    button:SetBackdropColor(0.07, 0.16, 0.07, 1)
-                    button.tag:SetText("Active")
-                else
-                    button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
-                    button:SetBackdropColor(0.08, 0.06, 0.04, 1)
-                    button.tag:SetText("")
-                end
-                if button.cooldown then
-                    local start, duration = 0, 0
-                    if type(GetCompanionCooldown) == "function" then
-                        local ok, cooldownStart, cooldownDuration =
-                            pcall(GetCompanionCooldown, section.kind,
-                                entry.index)
-                        if ok then
-                            start = tonumber(cooldownStart) or 0
-                            duration = tonumber(cooldownDuration) or 0
-                        end
+            if entry.summoned then
+                button:SetBackdropBorderColor(0.2, 1, 0.2, 1)
+                button:SetBackdropColor(0.07, 0.16, 0.07, 1)
+                button.tag:SetText("Active")
+            elseif selectedEntry and
+                entry.index == selectedEntry.index then
+                button:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+                button:SetBackdropColor(0.16, 0.11, 0.06, 1)
+                button.tag:SetText("")
+            else
+                button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+                button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+                button.tag:SetText("")
+            end
+            if button.cooldown then
+                local start, duration = 0, 0
+                if type(GetCompanionCooldown) == "function" then
+                    local ok, cooldownStart, cooldownDuration =
+                        pcall(GetCompanionCooldown, section.kind,
+                            entry.index)
+                    if ok then
+                        start = tonumber(cooldownStart) or 0
+                        duration = tonumber(cooldownDuration) or 0
                     end
-                    button.cooldown:SetCooldown(start, duration)
                 end
-                button:Show()
+                button.cooldown:SetCooldown(start, duration)
             end
-            y = y - math.ceil(#entries / 4) * 64 - 6
+            button:Show()
         end
+        y = y - math.ceil(#entries / 4) * 64 - 6
     end
     for i = buttonIndex + 1, #petButtons do petButtons[i]:Hide() end
     for i = headerIndex + 1, #petHeaders do petHeaders[i]:Hide() end
-    petsChild:SetHeight(math.max(300, -y + 10))
+    petsChild:SetHeight(math.max(220, -y + 10))
 end
 
 function F.CreatePetsPanel(parent)
     local panel, child, summary = F.CreateSideListPanel(parent,
-        "Pets", "Interface\\Icons\\INV_Box_PetCarrier_01",
-        "CharForeverPetsScroll", -112)
+        "Pets & Mounts",
+        "Interface\\Icons\\INV_Box_PetCarrier_01",
+        "CharForeverPetsScroll", -242)
     petsChild = child
     petsSummaryText = summary
-    F.CreateSetButton(panel, "Random Pet", 12, -82, 116, function()
-        F.SummonRandomCompanion("CRITTER")
-    end)
-    F.CreateSetButton(panel, "Random Mount", 136, -82, 116, function()
-        F.SummonRandomCompanion("MOUNT")
-    end)
+    F.petSection = F.GetDB().petsSection
+
+    -- Separate Pets / Mounts section toggles, each with its
+    -- own icon; the selected one keeps the gold border.
+    F.petToggleButtons = {}
+    local toggles = {
+        { kind = "CRITTER", text = "Pets", x = 12,
+            icon = "Interface\\Icons\\INV_Box_PetCarrier_01" },
+        { kind = "MOUNT", text = "Mounts", x = 136,
+            icon = "Interface\\Icons\\Ability_Mount_RidingHorse" },
+    }
+    for _, toggle in ipairs(toggles) do
+        local kind = toggle.kind
+        local button = F.CreateSetButton(panel, toggle.text,
+            toggle.x, -78, 116, function()
+                F.petSection = kind
+                F.GetDB().petsSection = kind
+                if F.petsScroll then
+                    F.petsScroll:SetVerticalScroll(0)
+                end
+                F.RefreshPets()
+            end)
+        local icon = button:CreateTexture(nil, "ARTWORK")
+        icon:SetWidth(20)
+        icon:SetHeight(20)
+        icon:SetPoint("LEFT", button, "LEFT", 6, 0)
+        icon:SetTexture(toggle.icon)
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        button.label:ClearAllPoints()
+        button.label:SetPoint("CENTER", button, "CENTER", 12, 0)
+        -- CreateSetButton resets the border on leave; restore
+        -- the selected-section highlight instead.
+        button:SetScript("OnLeave", function()
+            F.RefreshPets()
+        end)
+        F.petToggleButtons[kind] = button
+    end
+    local scroll = _G["CharForeverPetsScroll"]
+    F.petsScroll = scroll
+
+    -- Visual preview: 3D model (or big icon) of the selected
+    -- pet/mount on the left, name/status on the right, and
+    -- Summon/Dismiss + Random for the current section below.
+    local preview = CreateFrame("Frame", nil, panel)
+    preview:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -112)
+    preview:SetWidth(248)
+    preview:SetHeight(124)
+    preview:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    preview:SetBackdropColor(0.05, 0.035, 0.025, 1)
+    preview:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    preview.icon = preview:CreateTexture(nil, "ARTWORK")
+    preview.icon:SetWidth(72)
+    preview.icon:SetHeight(72)
+    preview.icon:SetPoint("TOPLEFT", preview, "TOPLEFT", 14, -8)
+    preview.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local okModel, model = pcall(CreateFrame, "PlayerModel",
+        nil, preview)
+    if okModel and model then
+        preview.model = model
+        model:SetWidth(100)
+        model:SetHeight(84)
+        model:SetPoint("TOPLEFT", preview, "TOPLEFT", 2, -2)
+        model:EnableMouse(true)
+        -- Drag the visual to rotate it.
+        model:SetScript("OnMouseDown", function(self, mouseButton)
+            if mouseButton == "LeftButton" then
+                self.dragging = true
+                self.lastX = GetCursorPosition()
+            end
+        end)
+        model:SetScript("OnMouseUp", function(self)
+            self.dragging = false
+        end)
+        model:SetScript("OnUpdate", function(self)
+            if self.dragging then
+                local x = GetCursorPosition()
+                local delta = x - (self.lastX or x)
+                self.lastX = x
+                F.petPreviewFacing =
+                    (F.petPreviewFacing or 0.6) + delta * 0.02
+                if self.SetFacing then
+                    pcall(self.SetFacing, self,
+                        F.petPreviewFacing)
+                end
+            end
+        end)
+        model:SetScript("OnHide", function(self)
+            self.dragging = false
+        end)
+    end
+    preview.name = preview:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    preview.name:SetPoint("TOPLEFT", preview, "TOPLEFT", 110, -10)
+    preview.name:SetWidth(130)
+    preview.name:SetHeight(40)
+    preview.name:SetJustifyH("LEFT")
+    preview.name:SetJustifyV("TOP")
+    preview.name:SetTextColor(1, 0.82, 0.25)
+    preview.status = preview:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    preview.status:SetPoint("TOPLEFT", preview, "TOPLEFT", 110, -54)
+    preview.status:SetWidth(130)
+    preview.status:SetJustifyH("LEFT")
+    preview.status:SetTextColor(0.78, 0.72, 0.58)
+    preview.summonButton = F.CreateSetButton(panel, "Summon",
+        12, -200, 116, function()
+            local entry = F.petPreviewEntry
+            if entry then
+                F.ToggleCompanion(F.petPreviewKind,
+                    entry.index, entry.summoned)
+            else
+                F.Print(F.petPreviewKind == "MOUNT" and
+                    "No mounts learned yet." or
+                    "No companions learned yet.")
+            end
+        end)
+    preview.randomButton = F.CreateSetButton(panel, "Random Pet",
+        136, -200, 116, function()
+            F.SummonRandomCompanion(F.petSection or "CRITTER")
+        end)
+    F.petPreview = preview
     return panel
 end
-
 
 local MEDIA = "Interface\\AddOns\\CharForever\\media\\"
 
@@ -5353,7 +5657,7 @@ function F.CreateMainFrame()
     F.CreateTabButton(frame, "skills",
         "Interface\\Icons\\Trade_Engineering", -158, "Skills")
     F.CreateTabButton(frame, "pets",
-        "Interface\\Icons\\INV_Box_PetCarrier_01", -126, "Pets")
+        "Interface\\Icons\\INV_Box_PetCarrier_01", -126, "Pets & Mounts")
     F.CreateTabButton(frame, "reputation",
         "Interface\\Icons\\INV_Misc_Note_01", -94, "Reputation")
     F.CreateTabButton(frame, "currency",
@@ -5640,8 +5944,10 @@ SlashCmdList["CHARFOREVER"] = function(msg)
     elseif msg == "skills" or msg == "skill" then
         F.ToggleCharForever("skills")
     elseif msg == "pets" or msg == "pet" or
-        msg == "mounts" or msg == "companions" then
-        F.ToggleCharForever("pets")
+        msg == "companions" then
+        F.OpenPetsSection("CRITTER")
+    elseif msg == "mounts" or msg == "mount" then
+        F.OpenPetsSection("MOUNT")
     elseif msg == "reset" then
         local db = F.GetDB()
         db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
@@ -5706,7 +6012,8 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         F.Print("Version " .. VERSION)
     else
         F.Print("Commands: /charforever, reputation, currency, " ..
-            "sets, titles, skills, pets, default, reset, debug, " ..
+            "sets, titles, skills, pets, mounts, default, reset, " ..
+            "debug, " ..
             "scale <0.5-1.5>, version")
     end
 end
