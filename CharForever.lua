@@ -1,9 +1,9 @@
--- CharForever 1.3.30
+-- CharForever 1.3.31
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.30"
+local VERSION = "1.3.31"
 local ADDON = "CharForever"
 
 local frame
@@ -1622,11 +1622,18 @@ local function BuildStats()
         Call(UnitDamage, "player")
     local apBase, apPos, apNeg = Call(UnitAttackPower, "player")
     -- UnitDamage's physical bonus can stay 0 while buffs
-    -- raise Attack Power (Agility/Strength), leaving Damage
-    -- white next to a green Attack Power; fall back to the
-    -- Attack Power buff amount so Damage colors too.
+    -- raise Attack Power (Agility/Strength), leaving Melee
+    -- Damage white next to a green Attack Power (Alan's
+    -- screenshot: Damage 176 - 201 white, Attack Power
+    -- 1664 green). Color Melee Damage from every amount
+    -- that feeds it -- the physical bonus, the Attack
+    -- Power buff, and the Strength/Agility buffs behind
+    -- that Attack Power -- so it goes green with the buff.
     local dmgColor = BonusColor(nil, nil,
-        (dmgPos or 0) + (apPos or 0), (dmgNeg or 0) + (apNeg or 0))
+        (dmgPos or 0) + (apPos or 0) +
+            (primaryPos[1] or 0) + (primaryPos[2] or 0),
+        (dmgNeg or 0) + (apNeg or 0) +
+            (primaryNeg[1] or 0) + (primaryNeg[2] or 0))
     Row(melee, "Damage", Num(lowDmg) .. " - " .. Num(hiDmg),
         nil, dmgColor)
     if offLow and offLow > 0 then
