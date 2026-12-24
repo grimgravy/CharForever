@@ -1,9 +1,9 @@
--- CharForever 1.3.29
+-- CharForever 1.3.30
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.29"
+local VERSION = "1.3.30"
 local ADDON = "CharForever"
 
 local frame
@@ -1620,7 +1620,13 @@ local function BuildStats()
     -- buff amount in 3.3.5, so they stay white.
     local lowDmg, hiDmg, offLow, offHi, dmgPos, dmgNeg =
         Call(UnitDamage, "player")
-    local dmgColor = BonusColor(nil, nil, dmgPos, dmgNeg)
+    local apBase, apPos, apNeg = Call(UnitAttackPower, "player")
+    -- UnitDamage's physical bonus can stay 0 while buffs
+    -- raise Attack Power (Agility/Strength), leaving Damage
+    -- white next to a green Attack Power; fall back to the
+    -- Attack Power buff amount so Damage colors too.
+    local dmgColor = BonusColor(nil, nil,
+        (dmgPos or 0) + (apPos or 0), (dmgNeg or 0) + (apNeg or 0))
     Row(melee, "Damage", Num(lowDmg) .. " - " .. Num(hiDmg),
         nil, dmgColor)
     if offLow and offLow > 0 then
@@ -1630,7 +1636,6 @@ local function BuildStats()
     local mainSpeed, offSpeed = Call(UnitAttackSpeed, "player")
     Row(melee, "Speed", string.format("%.2f", mainSpeed or 0) ..
         (offSpeed and (" / " .. string.format("%.2f", offSpeed)) or ""))
-    local apBase, apPos, apNeg = Call(UnitAttackPower, "player")
     local meleeAP = (apBase or 0) + (apPos or 0) + (apNeg or 0)
     Row(melee, "Attack Power", Num(meleeAP),
         string.format("Increases melee damage by %.1f damage per second",
@@ -1664,14 +1669,24 @@ local function BuildStats()
             armorPen, Call(GetCombatRating, 25) or 0))
 
     local ranged = Section("Ranged")
-    local rSpeed, rLow, rHi = Call(UnitRangedDamage, "player")
-    Row(ranged, "Damage", Num(rLow) .. " - " .. Num(rHi))
-    Row(ranged, "Speed", string.format("%.2f", rSpeed or 0))
+    -- Ranged colors like Melee: UnitRangedDamage returns
+    -- the physical bonus from buffs (bonusPos/bonusNeg)
+    -- and UnitRangedAttackPower returns posBuff/negBuff.
+    -- Crit Chance follows the Agility buff amount. Speed
+    -- and Hit Rating expose no buff amount, so stay white.
+    local rSpeed, rLow, rHi, rDmgPos, rDmgNeg =
+        Call(UnitRangedDamage, "player")
     local rapBase, rapPos, rapNeg = Call(UnitRangedAttackPower, "player")
+    Row(ranged, "Damage", Num(rLow) .. " - " .. Num(rHi),
+        nil, BonusColor(nil, nil,
+            (rDmgPos or 0) + (rapPos or 0),
+            (rDmgNeg or 0) + (rapNeg or 0)))
+    Row(ranged, "Speed", string.format("%.2f", rSpeed or 0))
     local rangedAP = (rapBase or 0) + (rapPos or 0) + (rapNeg or 0)
     Row(ranged, "Attack Power", Num(rangedAP),
         string.format("Increases ranged damage by %.1f damage per second",
-            rangedAP / 14))
+            rangedAP / 14),
+        BonusColor(nil, nil, rapPos, rapNeg))
     Row(ranged, "Hit Rating", Num(Call(GetCombatRating, 7)) ..
         " (" .. Pct(Call(GetCombatRatingBonus, 7)) .. ")",
         string.format("Increases your chance to hit with ranged attacks by %.2f%% (%d hit rating)",
@@ -1679,7 +1694,8 @@ local function BuildStats()
             Call(GetCombatRating, 7) or 0))
     Row(ranged, "Crit Chance", Pct(Call(GetRangedCritChance)),
         string.format("Your ranged attacks have a %.2f%% chance to critically strike for extra damage",
-            Call(GetRangedCritChance) or 0))
+            Call(GetRangedCritChance) or 0),
+        BonusColor(nil, nil, primaryPos[2], primaryNeg[2]))
 
     local spell = Section("Spell")
     local schools = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
@@ -1831,6 +1847,20 @@ local function GetStatRow(index)
     return row
 end
 
+-- Long labels ("Armor Penetration") and values shrink
+-- instead of truncating with "...": reset to the template
+-- font first (rows are reused), then step the size down
+-- until the text fits its column.
+local function FitStatText(fontString, template, maxWidth)
+    fontString:SetFontObject(template)
+    local font, size, flags = fontString:GetFont()
+    if not font or not size then return end
+    while size > 8 and fontString:GetStringWidth() > maxWidth do
+        size = size - 1
+        fontString:SetFont(font, size, flags)
+    end
+end
+
 RefreshStats = function()
     if not statsChild then return end
     local sections = BuildStats()
@@ -1853,6 +1883,7 @@ RefreshStats = function()
         header.label:ClearAllPoints()
         header.label:SetPoint("LEFT", 8, 0)
         header.label:SetText(section.title)
+        FitStatText(header.label, "GameFontNormal", 180)
         header.label:SetTextColor(1, 0.82, 0.25)
         header.value:SetText("")
         local collapsed = db.collapsed[section.title]
@@ -1885,8 +1916,11 @@ RefreshStats = function()
                     row.label:SetPoint("LEFT", 8, 0)
                 end
                 row.label:SetText(data.label)
+                FitStatText(row.label, "GameFontNormal",
+                    data.icon and 84 or 104)
                 row.label:SetTextColor(0.92, 0.85, 0.65)
                 row.value:SetText(data.value)
+                FitStatText(row.value, "GameFontHighlightSmall", 92)
                 if data.color then
                     row.value:SetTextColor(data.color[1], data.color[2],
                         data.color[3])
