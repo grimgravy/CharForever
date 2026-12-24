@@ -1,10 +1,10 @@
--- CharForever 1.4.1
+-- CharForever 1.4.2
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.1"
+local VERSION = "1.4.2"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -631,7 +631,7 @@ end
 
 
 -- Stat difference between a candidate item and the equipped one,
--- shown under the comparison tooltip while holding Alt/Shift.
+-- shown under the Shift comparison tooltip (and on Alt flyout icons).
 local STAT_NAMES = {
     ITEM_MOD_STRENGTH_SHORT = "Strength",
     ITEM_MOD_AGILITY_SHORT = "Agility",
@@ -703,7 +703,8 @@ local COMPARE_EQUIP_SLOTS = {
     INVTYPE_RELIC = {18}, INVTYPE_TABARD = {19},
 }
 -- Best alternative for an equipment slot sitting in the bags
--- (highest item level, then quality), for Shift comparison.
+-- (highest item level, then quality), for Shift comparison
+-- and Alt+click equip.
 function F.BestBagItemForSlot(slot)
     local bestLink, bestLevel, bestQuality, bestBag, bestBagSlot
     local equippedLink = GetInventoryItemLink("player", slot)
@@ -741,7 +742,7 @@ end
 -- "Place In Bags" bag icon, like the default sheet in Alan's
 -- photos: holding Alt over an equipped item shows a small bag
 -- button between the slot and its tooltip (the tooltip shifts
--- right to make room, comparison tooltip stays to its right).
+-- right to make room; Alt shows no comparison tooltip).
 -- Clicking the bag unequips that item into the bags. Moving
 -- the mouse from the slot onto the bag must not dismiss it, so
 -- hiding is delayed briefly and cancelled while the mouse is
@@ -1278,7 +1279,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         if equipped then
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
-                "Hold Alt: click a bag item beside the slot to swap; Alt+click equips best (Shift compares)", 0.5, 0.5, 0.5)
+                "Hold Alt: click a bag item beside the slot to swap; Alt+click equips best (only Shift compares)", 0.5, 0.5, 0.5)
             if showBag then
                 GameTooltip:AddLine(
                     "Click the bag icon to place in bags",
@@ -1299,11 +1300,12 @@ function F.CreateEquipButton(parent, slot, x, y)
         GameTooltip:Show()
         if showBag then F.ShowAltBagButton(self) end
         if flyout then flyout:Show(); flyout:Raise() end
-        -- Alt/Shift hover comparison, like the default sheet: the item
-        -- on the cursor if there is one, otherwise the best
+        -- Shift-only hover comparison, like the default sheet: the
+        -- item on the cursor if there is one, otherwise the best
         -- alternative for this slot from the bags, with the stat
-        -- change versus the equipped item.
-        if (IsAltKeyDown() or IsShiftKeyDown()) and ShoppingTooltip1 then
+        -- change versus the equipped item. Alt does not compare;
+        -- it only shows the swap flyout and the bag icon above.
+        if IsShiftKeyDown() and ShoppingTooltip1 then
             local kind, _, cursorLink = GetCursorInfo()
             local compareLink, compareLabel
             if kind == "item" and cursorLink then
