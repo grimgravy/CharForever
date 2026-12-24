@@ -1,10 +1,10 @@
--- CharForever 1.4.3
+-- CharForever 1.4.4
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.3"
+local VERSION = "1.4.4"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -183,26 +183,46 @@ function F.RestorePosition()
 end
 
 -- The secure trinket buttons are NOT children of the main
--- window: they are separate always-shown overlays anchored
--- over the trinket slots (see CreateEquipButton). That
--- keeps the main window itself plain, so it can be shown,
--- hidden, moved and resized during combat like the default
--- sheet. The overlays only fade with the window (SetAlpha
--- is allowed in combat); mouse/hit-rect toggles are
--- protected on secure frames, so those are only applied
--- out of combat and re-synced on PLAYER_REGEN_ENABLED.
--- Tradeoff, same as BagForever: opening the sheet in
--- combat after closing it out of combat leaves the trinket
--- overlays mouse-disabled until combat ends (the plain
--- slot underneath still shows its tooltip; right-click
--- trinket use waits), and closing it in combat leaves the
--- two invisible 38x38 overlays mouse-enabled until combat
--- ends.
+-- window and are NOT anchored to anything inside it: they
+-- are separate always-shown overlays parented to UIParent
+-- whose position/size over the trinket slots is synced
+-- only out of combat (see CreateEquipButton). Anchoring a
+-- secure frame to the plain slot (1.4.3) made showing,
+-- hiding, moving or scaling the window in combat move a
+-- secure frame from insecure code, which the client blocks
+-- with "Interface action failed because of an AddOn".
+-- Decoupled, the plain window opens, closes, moves and
+-- resizes in combat like the default sheet; in combat the
+-- overlays only fade with it (SetAlpha is allowed), and
+-- mouse/hit-rect/position/size syncs (protected on secure
+-- frames) wait for PLAYER_REGEN_ENABLED. Tradeoffs, same
+-- family as BagForever: opening the sheet in combat after
+-- closing it out of combat leaves the trinket overlays
+-- mouse-disabled until combat ends (the plain slot
+-- underneath still shows its tooltip; right-click trinket
+-- use waits), closing it in combat leaves the two
+-- invisible 38x38 overlays mouse-enabled until combat
+-- ends, and moving/scaling/resetting the window in combat
+-- leaves the overlays at the old spot until combat ends
+-- (they re-sync on PLAYER_REGEN_ENABLED).
 function F.SyncSecureTrinkets()
     local open = frame and frame:IsShown()
+    local lockdown = InCombatLockdown()
     for _, button in pairs(secureTrinketButtons) do
         button:SetAlpha(open and 1 or 0)
-        if not InCombatLockdown() then
+        if not lockdown then
+            local plain = button.plainButton
+            if plain and plain.GetLeft and plain:GetLeft() and
+                plain:GetTop() then
+                local ratio = plain:GetEffectiveScale() /
+                    UIParent:GetEffectiveScale()
+                button:SetWidth(plain:GetWidth() * ratio)
+                button:SetHeight(plain:GetHeight() * ratio)
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+                    plain:GetLeft() * ratio,
+                    plain:GetTop() * ratio)
+            end
             button:EnableMouse(open and true or false)
             if open then
                 button:SetHitRectInsets(0, 0, 0, 0)
@@ -1170,7 +1190,8 @@ end
 function F.CreateEquipButton(parent, slot, x, y)
     -- Every slot is a plain button. Trinket slots also get
     -- a secure action button overlay (created below, parent
-    -- UIParent, anchored over this slot): right-click uses
+    -- UIParent, positioned over this slot out of combat):
+    -- right-click uses
     -- the equipped trinket through the secure handler
     -- (type2="item" + slot attribute, no bag, so the secure
     -- code calls UseInventoryItem(slot)), which works in
@@ -1389,12 +1410,16 @@ function F.CreateEquipButton(parent, slot, x, y)
     equipButtons[slot] = button
     if isTrinket then
         -- Secure overlay, parented to UIParent (not the
-        -- window) and anchored over the plain slot, so it
-        -- follows the window when it moves/scales but never
-        -- makes the window itself protected. It is created
-        -- once, out of combat (the frame is built eagerly
-        -- on login), always shown, and only faded in/out
-        -- with the sheet via F.SyncSecureTrinkets.
+        -- window) and deliberately NOT anchored to the
+        -- plain slot: an anchor into the window would make
+        -- showing/moving/scaling the window in combat move
+        -- a secure frame, which is blocked ("Interface
+        -- action failed because of an AddOn"). Its position
+        -- over the slot is synced out of combat only, by
+        -- F.SyncSecureTrinkets. It is created once, out of
+        -- combat (the frame is built eagerly on login),
+        -- always shown, and only faded in/out with the
+        -- sheet.
         local overlay = CreateFrame("Button",
             "CharForeverTrinketSlot" .. slot, UIParent,
             "SecureActionButtonTemplate")
@@ -1402,7 +1427,13 @@ function F.CreateEquipButton(parent, slot, x, y)
         overlay:SetAttribute("type2", "item")
         overlay:SetAttribute("slot", slot)
         overlay.slot = slot
-        overlay:SetAllPoints(button)
+        overlay.plainButton = button
+        overlay:SetWidth(38)
+        overlay:SetHeight(38)
+        overlay:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+        overlay:SetAlpha(0)
+        overlay:EnableMouse(false)
+        overlay:SetHitRectInsets(1000, 1000, 1000, 1000)
         overlay:SetFrameStrata("MEDIUM")
         overlay:SetFrameLevel(500)
         overlay:RegisterForClicks("LeftButtonUp",
@@ -2418,6 +2449,11 @@ function F.SelectDisplayedSetByName(name)
 end
 
 function F.CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
+    if InCombatLockdown() then
+        F.Print("Blizzard equipment sets cannot be created " ..
+            "in combat.")
+        return false
+    end
     if not F.BlizzardEquipmentManagerAvailable() then
         F.Print("Blizzard Equipment Manager is not available " ..
             "on this client.")
@@ -2461,6 +2497,11 @@ function F.CreateBlizzardSet(name, chosenIcon, chosenIconIndex)
 end
 
 function F.SaveBlizzardSet(entry)
+    if InCombatLockdown() then
+        F.Print("Blizzard equipment sets cannot be saved " ..
+            "in combat.")
+        return false
+    end
     local iconIndex = F.FindEquipmentSetIconIndex(entry.icon)
     local saved = false
     if type(SaveEquipmentSet) == "function" then
@@ -2505,6 +2546,11 @@ function F.EquipBlizzardSet(entry)
 end
 
 function F.RenameBlizzardSet(entry, newName)
+    if InCombatLockdown() then
+        F.Print("Blizzard equipment sets cannot be renamed " ..
+            "in combat.")
+        return false
+    end
     if type(RenameEquipmentSet) ~= "function" then
         F.Print("Renaming Blizzard sets is not available " ..
             "on this client.")
@@ -2521,6 +2567,11 @@ function F.RenameBlizzardSet(entry, newName)
 end
 
 function F.DeleteBlizzardSet(entry)
+    if InCombatLockdown() then
+        F.Print("Blizzard equipment sets cannot be deleted " ..
+            "in combat.")
+        return false
+    end
     if type(DeleteEquipmentSet) ~= "function" then
         F.Print("Deleting Blizzard sets is not available " ..
             "on this client.")
@@ -2936,6 +2987,7 @@ F.ApplySidePanel = function(open)
     if expandText then
         expandText:SetText(open and "<" or ">")
     end
+    F.SyncSecureTrinkets()
 end
 
 function F.ToggleSidePanel()
@@ -3309,7 +3361,7 @@ function F.CreateSetsPanel(parent)
             return
         end
         db.useEquipmentManager = not db.useEquipmentManager
-        if db.useEquipmentManager and
+        if db.useEquipmentManager and not InCombatLockdown() and
             type(SetCVar) == "function" then
             pcall(SetCVar, "equipmentManager", "1")
         end
@@ -3908,6 +3960,10 @@ function F.GetTitleRow(index)
     button.tag:SetJustifyH("RIGHT")
     button.tag:SetTextColor(0.2, 1, 0.2)
     button:SetScript("OnClick", function(self)
+        if InCombatLockdown() then
+            F.Print("Titles cannot be changed in combat.")
+            return
+        end
         if type(SetCurrentTitle) ~= "function" then
             F.Print("Titles are not available on this client.")
             return
@@ -4422,6 +4478,7 @@ function F.GetPetButton(index)
         if F.RefreshPets then F.RefreshPets() end
     end)
     button:SetScript("OnDragStart", function(self)
+        if InCombatLockdown() then return end
         if type(PickupCompanion) == "function" then
             pcall(PickupCompanion, self.companionType,
                 self.companionIndex)
@@ -4753,6 +4810,7 @@ function F.CreateMainFrame()
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         F.SavePosition()
+        F.SyncSecureTrinkets()
     end)
     F.ApplyWindowSkin(frame)
     frame:Hide()
@@ -5070,9 +5128,15 @@ end
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "PLAYER_REGEN_ENABLED" then
-        -- Re-apply the secure overlays' mouse/hit-rect state
-        -- now that protected toggles are allowed again.
+        -- Re-apply the secure overlays' position/mouse/
+        -- hit-rect state now that protected toggles are
+        -- allowed again (also covers a window moved or
+        -- scaled during combat).
         F.SyncSecureTrinkets()
+        if F.GetDB().useEquipmentManager and
+            type(SetCVar) == "function" then
+            pcall(SetCVar, "equipmentManager", "1")
+        end
         if pendingShowTab ~= nil then
             local tab = pendingShowTab
             pendingShowTab = nil
@@ -5186,6 +5250,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         if frame then
             F.RestorePosition()
             F.ApplySidePanel(true)
+            F.SyncSecureTrinkets()
         end
         F.Print("Position and scale reset.")
     elseif string.sub(msg, 1, 5) == "scale" then
@@ -5194,6 +5259,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
             F.GetDB().scale = value
             if frame then
                 frame:SetScale(value)
+                F.SyncSecureTrinkets()
             end
             F.Print("Scale set to " .. value .. ".")
         else

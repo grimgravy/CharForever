@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.3
+Version: 1.4.4
 
 ## Install
 
@@ -70,14 +70,21 @@ Version: 1.4.3
   Alt+click (equips the best bag alternative). Drag items on/off slots, Shift-click to link,
   Ctrl-click for the dressing room. Equipment changes are
   blocked in combat with a chat message. The secure trinket
-  buttons are separate overlays anchored over the trinket
-  slots (not children of the window), so the sheet itself
-  opens, closes, moves and resizes during combat like the
-  default character window. One tradeoff: if you open it
-  in combat after closing it out of combat, right-click
-  trinket use waits until combat ends (the slot tooltip
-  still works); closing it in combat leaves the two
-  invisible trinket overlays clickable until combat ends.
+  buttons are separate overlays positioned over the trinket
+  slots (not children of the window and not anchored to it;
+  their position is synced out of combat), so the sheet
+  itself opens, closes, moves and resizes during combat
+  like the default character window, with no blocked-action
+  error. Tradeoffs: if you open it in combat after closing
+  it out of combat, right-click trinket use waits until
+  combat ends (the slot tooltip still works); closing it in
+  combat leaves the two invisible trinket overlays clickable
+  until combat ends; and moving, scaling or resetting the
+  window in combat leaves the trinket overlays at the old
+  spot until combat ends, when they re-sync. Blizzard
+  equipment sets cannot be created, saved, renamed or
+  deleted in combat either, and titles cannot be changed
+  in combat.
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
   armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
@@ -176,6 +183,16 @@ Version: 1.4.3
   the plain window is no longer blocked in combat (the sheet
   is built eagerly on login so the overlays exist before
   combat starts).
+- 1.4.4: fixes "Interface action failed because of an AddOn"
+  in combat. The secure trinket overlays are no longer
+  anchored to the slots inside the window (that made
+  showing/moving/scaling the window in combat move a secure
+  frame); they are parented to UIParent and their position
+  is synced out of combat only, fading with the sheet in
+  combat and re-syncing when combat ends. Blizzard set
+  create/save/rename/delete, title changes and pet dragging
+  are also blocked in combat with a chat message instead of
+  calling protected APIs.
 
 Hold Alt while hovering an equipped slot to highlight the swap
 arrows, show the clickable swap flyout and the "Place In Bags"
