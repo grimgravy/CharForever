@@ -2,7 +2,7 @@
 ## Title: CharForever
 ## Notes: Character sheet in WoW Forever style for 3.3.5a
 ## Author: DesconCore
-## Version: 1.0.7
+## Version: 1.0.9
 ## SavedVariables: CharForeverDB
 
 CharForever.lua

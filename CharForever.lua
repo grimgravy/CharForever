@@ -1,9 +1,9 @@
--- CharForever 1.0.7
+-- CharForever 1.0.9
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.0.7"
+local VERSION = "1.0.9"
 local ADDON = "CharForever"
 
 local frame
@@ -823,11 +823,13 @@ local function CreateScrollPanel(parent, x, y, width, height)
     return panel, scroll, child
 end
 
-local function CreateModelButton(parent, text, x, y, onClick, tooltip)
+local MEDIA = "Interface\\AddOns\\CharForever\\media\\"
+
+local function CreateModelButton(parent, icon, x, y, onClick, tooltip)
     local button = CreateFrame("Button", nil, parent)
     button:SetWidth(26)
     button:SetHeight(22)
-    button:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", x, y)
+    button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     button:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -836,17 +838,22 @@ local function CreateModelButton(parent, text, x, y, onClick, tooltip)
     })
     button:SetBackdropColor(0.09, 0.06, 0.04, 1)
     button:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
-    local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    label:SetPoint("CENTER", 0, 0)
-    label:SetTextColor(1, 0.82, 0.25)
-    label:SetText(text)
+    local texture = button:CreateTexture(nil, "OVERLAY")
+    texture:SetWidth(16)
+    texture:SetHeight(16)
+    texture:SetPoint("CENTER", 0, 0)
+    texture:SetTexture(MEDIA .. icon)
     button:SetScript("OnClick", onClick)
     button:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(tooltip)
         GameTooltip:Show()
     end)
-    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    button:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        GameTooltip:Hide()
+    end)
     return button
 end
 
@@ -935,8 +942,8 @@ local function CreateMainFrame()
     ApplyPanelSkin(doll)
 
     model = CreateFrame("PlayerModel", nil, doll)
-    model:SetPoint("TOPLEFT", doll, "TOPLEFT", 46, -2)
-    model:SetPoint("BOTTOMRIGHT", doll, "BOTTOMRIGHT", -46, 68)
+    model:SetPoint("TOPLEFT", doll, "TOPLEFT", 46, -34)
+    model:SetPoint("BOTTOMRIGHT", doll, "BOTTOMRIGHT", -46, 62)
     model:EnableMouse(true)
     model:SetScript("OnMouseDown", function(self, button)
         if button == "LeftButton" then
@@ -972,23 +979,26 @@ local function CreateMainFrame()
         CreateEquipButton(doll, slot, 128 + (i - 1) * 52, -390)
     end
 
-    CreateModelButton(doll, "<", 50, 12, function()
-        rotation = rotation - 0.35
-        model:SetRotation(rotation)
-    end, "Rotate left")
-    CreateModelButton(doll, ">", 80, 12, function()
-        rotation = rotation + 0.35
-        model:SetRotation(rotation)
-    end, "Rotate right")
-    CreateModelButton(doll, "+", 276, 12, function()
+    -- Centered row under the class/level line, like Forever.
+    -- Five 26px buttons with 4px gaps span x 175-321 in the doll,
+    -- centered on the subtitle above.
+    CreateModelButton(doll, "zoomin", 175, -6, function()
         zoom = math.min(0.8, zoom + 0.15)
         model:SetPosition(zoom, 0, -0.05)
     end, "Zoom in")
-    CreateModelButton(doll, "-", 306, 12, function()
+    CreateModelButton(doll, "zoomout", 205, -6, function()
         zoom = math.max(-1.2, zoom - 0.15)
         model:SetPosition(zoom, 0, -0.05)
     end, "Zoom out")
-    CreateModelButton(doll, "R", 336, 12, function()
+    CreateModelButton(doll, "rotleft", 235, -6, function()
+        rotation = rotation - 0.35
+        model:SetRotation(rotation)
+    end, "Rotate left")
+    CreateModelButton(doll, "rotright", 265, -6, function()
+        rotation = rotation + 0.35
+        model:SetRotation(rotation)
+    end, "Rotate right")
+    CreateModelButton(doll, "reset", 295, -6, function()
         rotation, zoom = 0, 0.45
         RefreshModel()
     end, "Reset view")

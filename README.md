@@ -6,14 +6,16 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.0.7
+Version: 1.0.9
 
 ## Install
 
 1. Extract the zip into `Interface/AddOns/` in your WoW 3.3.5
-   folder, so you end up with
-   `Interface/AddOns/CharForever/CharForever.toc`.
-2. Log in (or restart WoW if it was already running) and make
+   folder, keeping the `media/` folder, so you end up with
+   `Interface/AddOns/CharForever/CharForever.toc` and
+   `Interface/AddOns/CharForever/media/*.tga`.
+2. Restart WoW (new texture files are only detected on restart)
+   and make
    sure CharForever is enabled on the character select AddOns list.
 3. Press **C** (or type `/charforever`) to open it.
 
@@ -22,8 +24,10 @@ Version: 1.0.7
 - Character name title, race/class/level in gold, portrait ring.
 - Equipment columns left and right of the model, weapons below,
   quality borders, stack counts, durability %, cooldown spiral.
-- 3D model: drag to rotate, mouse wheel or +/- buttons to zoom,
-  rotate buttons and reset.
+- 3D model: drag to rotate, mouse wheel or magnifier buttons to zoom,
+  arrow buttons to rotate and circular arrow to reset. The five gold
+  FontAwesome buttons sit in a centered row under the class/level
+  line (icons in `media/`).
 - Right-click an equipped item to unequip it to your backpack,
   drag items on/off slots, Shift-click to link, Ctrl-click for
   the dressing room. Equipment changes are blocked in combat
