@@ -1,0 +1,1104 @@
+-- CharForever 1.0.6
+-- Character sheet in WoW Forever style for WoW 3.3.5a.
+-- Dark window, paperdoll + 3D model on the left, stats on
+-- the right, plus simple Reputation and Currency tabs.
+
+local VERSION = "1.0.6"
+local ADDON = "CharForever"
+
+local frame
+local model
+local titleText, classText, versionText
+local equipButtons = {}
+local statRows = {}
+local repRows = {}
+local currencyRows = {}
+local tabButtons = {}
+local panels = {}
+local currentTab = "character"
+local rotation = 0
+local zoom = 0.45
+local draggingModel = false
+local lastCursorX = 0
+local originalToggleCharacter
+
+local function Print(msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cffffd140CharForever:|r " .. msg)
+end
+
+local function GetDB()
+    if not CharForeverDB then
+        CharForeverDB = {}
+    end
+    local db = CharForeverDB
+    if db.scale == nil then db.scale = 1 end
+    if db.tab == nil then db.tab = "character" end
+    if db.collapsed == nil then db.collapsed = {} end
+    return db
+end
+
+local function Round(value, digits)
+    local mult = 10 ^ (digits or 0)
+    return math.floor(value * mult + 0.5) / mult
+end
+
+local function Num(value)
+    if value == nil then return "-" end
+    return tostring(math.floor(value + 0.5))
+end
+
+-- Thousands separator for large counts (honor, kills, rep).
+local function FormatNum(value)
+    if value == nil then return "-" end
+    local text = tostring(math.floor(value + 0.5))
+    local sign = ""
+    if string.sub(text, 1, 1) == "-" then
+        sign = "-"
+        text = string.sub(text, 2)
+    end
+    local grouped = ""
+    while #text > 3 do
+        grouped = "," .. string.sub(text, -3) .. grouped
+        text = string.sub(text, 1, -4)
+    end
+    return sign .. text .. grouped
+end
+
+local function Pct(value)
+    if value == nil then return "-" end
+    return string.format("%.2f%%", value)
+end
+
+-- Call a stat API only if it exists on this client; a missing
+-- API returns nil (shown as "-") instead of breaking the sheet.
+local function Call(fn, ...)
+    if fn then return fn(...) end
+    return nil
+end
+
+local function ApplyWindowSkin(window)
+    window:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    window:SetBackdropColor(0.05, 0.035, 0.025, 0.97)
+    window:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+end
+
+local function ApplyPanelSkin(panel)
+    panel:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    panel:SetBackdropColor(0.03, 0.025, 0.02, 0.92)
+    panel:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+end
+
+local function CreateCloseButton(window, onClick)
+    local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
+    close:SetWidth(24)
+    close:SetHeight(24)
+    close:SetPoint("TOPRIGHT", -6, -6)
+    close:SetNormalTexture(nil)
+    close:SetPushedTexture(nil)
+    close:SetDisabledTexture(nil)
+    close:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    close:SetBackdropColor(0.35, 0.06, 0.05, 1)
+    close:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    local text = close:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    text:SetPoint("CENTER", 0, 0)
+    text:SetTextColor(1, 0.82, 0.25)
+    text:SetText("x")
+    close:SetScript("OnClick", onClick)
+    return close
+end
+
+local function SavePosition()
+    if not frame then return end
+    local db = GetDB()
+    local point, _, relPoint, x, y = frame:GetPoint()
+    db.point, db.relPoint, db.x, db.y = point, relPoint, x, y
+end
+
+local function RestorePosition()
+    local db = GetDB()
+    frame:ClearAllPoints()
+    if db.point then
+        frame:SetPoint(db.point, UIParent, db.relPoint or db.point,
+            db.x or 0, db.y or 0)
+    else
+        frame:SetPoint("CENTER", UIParent, "CENTER", -80, 0)
+    end
+    frame:SetScale(db.scale or 1)
+end
+
+-- Equipment ------------------------------------------------
+
+local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
+local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
+local BOTTOM_SLOTS = { 16, 17, 18 }
+
+local SLOT_TEXTURES = {
+    [1] = "Head", [2] = "Neck", [3] = "Shoulder", [4] = "Shirt",
+    [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet",
+    [9] = "Wrist", [10] = "Hands", [11] = "Finger", [12] = "Finger",
+    [13] = "Trinket", [14] = "Trinket", [15] = "Chest",
+    [16] = "MainHand", [17] = "SecondaryHand", [18] = "Ranged",
+    [19] = "Tabard",
+}
+
+local SLOT_NAMES = {
+    [1] = "Head", [2] = "Neck", [3] = "Shoulder", [4] = "Shirt",
+    [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet",
+    [9] = "Wrist", [10] = "Hands", [11] = "Finger", [12] = "Finger",
+    [13] = "Trinket", [14] = "Trinket", [15] = "Back",
+    [16] = "Main Hand", [17] = "Off Hand", [18] = "Ranged",
+    [19] = "Tabard",
+}
+
+local function RefreshEquipButton(button)
+    local slot = button.slot
+    local texture = GetInventoryItemTexture("player", slot)
+    if texture then
+        button.icon:SetTexture(texture)
+        button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        button.icon:SetVertexColor(1, 1, 1)
+        button.empty:Hide()
+    else
+        button.icon:SetTexture(nil)
+        button.empty:Show()
+    end
+    local quality = GetInventoryItemQuality("player", slot)
+    if quality and ITEM_QUALITY_COLORS[quality] then
+        local c = ITEM_QUALITY_COLORS[quality]
+        button:SetBackdropBorderColor(c.r, c.g, c.b, 1)
+    else
+        button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+    end
+    local count = GetInventoryItemCount("player", slot)
+    if count and count > 1 then
+        button.count:SetText(count)
+    else
+        button.count:SetText("")
+    end
+    local cur, max = GetInventoryItemDurability(slot)
+    if cur and max and max > 0 and cur < max then
+        local pct = math.floor(cur / max * 100)
+        button.durability:SetText(pct .. "%")
+        if pct <= 25 then
+            button.durability:SetTextColor(1, 0.2, 0.2)
+        else
+            button.durability:SetTextColor(1, 0.82, 0.25)
+        end
+    else
+        button.durability:SetText("")
+    end
+    local start, duration, enable = GetInventoryItemCooldown("player", slot)
+    if start and duration and duration > 0 and enable == 1 then
+        CooldownFrame_SetTimer(button.cooldown, start, duration, 1)
+    else
+        CooldownFrame_SetTimer(button.cooldown, 0, 0, 0)
+    end
+end
+
+local function RefreshEquipment()
+    for _, button in pairs(equipButtons) do
+        RefreshEquipButton(button)
+    end
+end
+
+local function EquipClick(button, mouseButton)
+    local slot = button.slot
+    if IsShiftKeyDown() and mouseButton == "LeftButton" then
+        local link = GetInventoryItemLink("player", slot)
+        if link then
+            ChatEdit_InsertLink(link)
+        end
+        return
+    end
+    if IsControlKeyDown() and mouseButton == "LeftButton" then
+        local link = GetInventoryItemLink("player", slot)
+        if link then
+            DressUpItemLink(link)
+        end
+        return
+    end
+    if InCombatLockdown() then
+        Print("You cannot change equipment in combat.")
+        return
+    end
+    if mouseButton == "RightButton" then
+        if GetInventoryItemTexture("player", slot) then
+            PickupInventoryItem(slot)
+            if CursorHasItem() then
+                PutItemInBackpack()
+            end
+        end
+        return
+    end
+    if CursorHasItem() then
+        PickupInventoryItem(slot)
+    else
+        PickupInventoryItem(slot)
+    end
+end
+
+local function CreateEquipButton(parent, slot, x, y)
+    local button = CreateFrame("Button", nil, parent)
+    button.slot = slot
+    button:SetWidth(38)
+    button:SetHeight(38)
+    button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    button:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:RegisterForDrag("LeftButton")
+
+    button.empty = button:CreateTexture(nil, "BACKGROUND")
+    button.empty:SetAllPoints(button)
+    button.empty:SetTexture(
+        "Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. SLOT_TEXTURES[slot])
+    button.empty:SetVertexColor(0.55, 0.45, 0.35)
+
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetPoint("TOPLEFT", 2, -2)
+    button.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+
+    button.cooldown = CreateFrame("Cooldown", nil, button,
+        "CooldownFrameTemplate")
+    button.cooldown:SetAllPoints(button)
+
+    button.count = button:CreateFontString(nil, "OVERLAY",
+        "NumberFontNormal")
+    button.count:SetPoint("BOTTOMRIGHT", -2, 2)
+
+    button.durability = button:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalSmall")
+    button.durability:SetPoint("TOPLEFT", 2, -2)
+
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints(button)
+    highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+    highlight:SetBlendMode("ADD")
+
+    button:SetScript("OnClick", EquipClick)
+    button:SetScript("OnDragStart", function(self)
+        if not InCombatLockdown() then
+            PickupInventoryItem(self.slot)
+        end
+    end)
+    button:SetScript("OnReceiveDrag", function(self)
+        if InCombatLockdown() then
+            Print("You cannot change equipment in combat.")
+        else
+            PickupInventoryItem(self.slot)
+        end
+    end)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if GetInventoryItemTexture("player", self.slot) then
+            GameTooltip:SetInventoryItem("player", self.slot)
+        else
+            GameTooltip:SetText(SLOT_NAMES[self.slot] or "Empty")
+        end
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+    equipButtons[slot] = button
+    return button
+end
+
+-- Stats ----------------------------------------------------
+
+local function AverageItemLevel()
+    local total, count = 0, 0
+    for slot = 1, 18 do
+        if slot ~= 4 then
+            local link = GetInventoryItemLink("player", slot)
+            if link then
+                local _, _, _, itemLevel = GetItemInfo(link)
+                if itemLevel then
+                    total = total + itemLevel
+                    count = count + 1
+                end
+            end
+        end
+    end
+    if count == 0 then return "-" end
+    return Num(total / count)
+end
+
+local function BuildStats()
+    local sections = {}
+    local function Section(title)
+        local section = { title = title, rows = {} }
+        table.insert(sections, section)
+        return section
+    end
+    local function Row(section, label, value)
+        table.insert(section.rows, { label = label, value = tostring(value) })
+    end
+
+    local general = Section("General")
+    Row(general, "Health", Num(Call(UnitHealthMax, "player")))
+    local powerType, powerToken = Call(UnitPowerType, "player")
+    local powerNames = {
+        MANA = "Mana", RAGE = "Rage", FOCUS = "Focus",
+        ENERGY = "Energy", RUNIC_POWER = "Runic Power",
+        HAPPINESS = "Happiness",
+    }
+    Row(general, powerNames[powerToken] or "Mana",
+        Num(Call(UnitPowerMax, "player", powerType)))
+    local speed = Call(GetUnitSpeed, "player") or 7
+    Row(general, "Movement Speed", Pct(speed / 7 * 100))
+    Row(general, "Level", Call(UnitLevel, "player") or "-")
+    local xp, xpMax = Call(UnitXP, "player"), Call(UnitXPMax, "player")
+    if xp and xpMax and xpMax > 0 then
+        Row(general, "Experience",
+            xp .. " / " .. xpMax .. " (" .. Pct(xp / xpMax * 100) .. ")")
+    end
+    local rested = Call(GetXPExhaustion)
+    if rested and rested > 0 then
+        Row(general, "Rested", Num(rested))
+    end
+    Row(general, "Average Item Level", AverageItemLevel())
+    local _, armor = Call(UnitArmor, "player")
+    Row(general, "Armor", Num(armor))
+
+    local primary = Section("Primary Attributes")
+    local names = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
+    for i = 1, 5 do
+        local _, effective = Call(UnitStat, "player", i)
+        Row(primary, names[i], Num(effective))
+    end
+
+    local melee = Section("Melee")
+    local lowDmg, hiDmg, offLow, offHi = Call(UnitDamage, "player")
+    Row(melee, "Damage", Num(lowDmg) .. " - " .. Num(hiDmg))
+    if offLow and offLow > 0 then
+        Row(melee, "Off Hand Damage", Num(offLow) .. " - " .. Num(offHi))
+    end
+    local mainSpeed, offSpeed = Call(UnitAttackSpeed, "player")
+    Row(melee, "Speed", string.format("%.2f", mainSpeed or 0) ..
+        (offSpeed and (" / " .. string.format("%.2f", offSpeed)) or ""))
+    local apBase, apPos, apNeg = Call(UnitAttackPower, "player")
+    Row(melee, "Attack Power", Num((apBase or 0) + (apPos or 0) + (apNeg or 0)))
+    Row(melee, "Hit Rating", Num(Call(GetCombatRating, 6)) ..
+        " (" .. Pct(Call(GetCombatRatingBonus, 6)) .. ")")
+    Row(melee, "Crit Chance", Pct(Call(GetCritChance)))
+    Row(melee, "Expertise", Num(Call(GetExpertise)))
+    Row(melee, "Haste Rating", Num(Call(GetCombatRating, 18)) ..
+        " (" .. Pct(Call(GetCombatRatingBonus, 18)) .. ")")
+    Row(melee, "Armor Penetration", Num(Call(GetCombatRating, 25)) ..
+        " (" .. Pct(Call(GetCombatRatingBonus, 25)) .. ")")
+
+    local ranged = Section("Ranged")
+    local rSpeed, rLow, rHi = Call(UnitRangedDamage, "player")
+    Row(ranged, "Damage", Num(rLow) .. " - " .. Num(rHi))
+    Row(ranged, "Speed", string.format("%.2f", rSpeed or 0))
+    local rapBase, rapPos, rapNeg = Call(UnitRangedAttackPower, "player")
+    Row(ranged, "Attack Power", Num((rapBase or 0) + (rapPos or 0) + (rapNeg or 0)))
+    Row(ranged, "Hit Rating", Num(Call(GetCombatRating, 7)) ..
+        " (" .. Pct(Call(GetCombatRatingBonus, 7)) .. ")")
+    Row(ranged, "Crit Chance", Pct(Call(GetRangedCritChance)))
+
+    local spell = Section("Spell")
+    local schools = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
+    local bestBonus, bestSchool = 0, nil
+    for school = 2, 7 do
+        local bonus = Call(GetSpellBonusDamage, school) or 0
+        if bonus > bestBonus then
+            bestBonus, bestSchool = bonus, schools[school - 1]
+        end
+    end
+    Row(spell, "Bonus Damage", Num(bestBonus) ..
+        (bestSchool and (" (" .. bestSchool .. ")") or ""))
+    Row(spell, "Bonus Healing", Num(Call(GetSpellBonusHealing)))
+    Row(spell, "Hit Rating", Num(Call(GetCombatRating, 8)) ..
+        " (" .. Pct(Call(GetCombatRatingBonus, 8)) .. ")")
+    local bestCrit = nil
+    for school = 2, 7 do
+        local crit = Call(GetSpellCritChance, school)
+        if crit and (not bestCrit or crit > bestCrit) then
+            bestCrit = crit
+        end
+    end
+    Row(spell, "Crit Chance", Pct(bestCrit))
+    Row(spell, "Haste Rating", Num(Call(GetCombatRating, 20)) ..
+        " (" .. Pct(Call(GetCombatRatingBonus, 20)) .. ")")
+    local manaRegen = Call(GetManaRegen)
+    Row(spell, "Mana Regen", Num((manaRegen or 0) * 5) .. " / 5s")
+
+    local defense = Section("Defense")
+    Row(defense, "Armor", Num(armor))
+    local defBase, defMod = Call(UnitDefense, "player")
+    Row(defense, "Defense", Num((defBase or 0) + (defMod or 0)))
+    Row(defense, "Dodge", Pct(Call(GetDodgeChance)))
+    Row(defense, "Parry", Pct(Call(GetParryChance)))
+    Row(defense, "Block", Pct(Call(GetBlockChance)))
+    Row(defense, "Block Value", Num(Call(GetShieldBlock)))
+    Row(defense, "Resilience", Num(Call(GetCombatRating, 15)))
+
+    local resist = Section("Resistances")
+    local resistNames = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
+    for school = 1, 6 do
+        local _, effective = Call(UnitResistance, "player", school)
+        Row(resist, resistNames[school], Num(effective))
+    end
+    return sections
+end
+
+local statsChild, statsScroll
+local RefreshStats
+
+local function GetStatRow(index)
+    if statRows[index] then return statRows[index] end
+    local row = CreateFrame("Button", nil, statsChild)
+    row:SetWidth(212)
+    row:SetHeight(20)
+    row.bg = row:CreateTexture(nil, "BACKGROUND")
+    row.bg:SetAllPoints(row)
+    row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    row.label:SetPoint("LEFT", 8, 0)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+    row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.value:SetPoint("RIGHT", -8, 0)
+    row.value:SetJustifyH("RIGHT")
+    row.arrow = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.arrow:SetPoint("RIGHT", -8, 0)
+    statRows[index] = row
+    return row
+end
+
+RefreshStats = function()
+    if not statsChild then return end
+    local sections = BuildStats()
+    local db = GetDB()
+    local y = -12
+    local index = 0
+    for _, section in ipairs(sections) do
+        index = index + 1
+        local header = GetStatRow(index)
+        header:ClearAllPoints()
+        header:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 6, y)
+        header:SetHeight(24)
+        header.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+        header.label:SetText(section.title)
+        header.label:SetTextColor(1, 0.82, 0.25)
+        header.value:SetText("")
+        local collapsed = db.collapsed[section.title]
+        header.arrow:SetText(collapsed and "+" or "-")
+        header.arrow:SetTextColor(1, 0.82, 0.25)
+        header:SetScript("OnClick", function()
+            db.collapsed[section.title] = not db.collapsed[section.title]
+            RefreshStats()
+        end)
+        header:Show()
+        y = y - 26
+        if not collapsed then
+            for _, data in ipairs(section.rows) do
+                index = index + 1
+                local row = GetStatRow(index)
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 6, y)
+                row:SetHeight(20)
+                row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+                row.label:SetText(data.label)
+                row.label:SetTextColor(0.92, 0.85, 0.65)
+                row.value:SetText(data.value)
+                row.value:SetTextColor(1, 1, 1)
+                row.arrow:SetText("")
+                row:SetScript("OnClick", nil)
+                row:Show()
+                y = y - 21
+            end
+        end
+        y = y - 6
+    end
+    for i = index + 1, #statRows do
+        statRows[i]:Hide()
+    end
+    statsChild:SetHeight(math.max(420, -y + 10))
+end
+
+-- Reputation / Currency ------------------------------------
+
+local repChild, currencyChild
+
+local function GetListRow(pool, parent, index)
+    if pool[index] then return pool[index] end
+    local row = CreateFrame("Button", nil, parent)
+    row:SetWidth(212)
+    row:SetHeight(22)
+    row.bg = row:CreateTexture(nil, "BACKGROUND")
+    row.bg:SetAllPoints(row)
+    row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    row.label:SetPoint("TOPLEFT", 8, -3)
+    row.label:SetWidth(196)
+    row.label:SetHeight(16)
+    row.label:SetJustifyH("LEFT")
+    row.detail = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.detail:SetPoint("TOPLEFT", 8, -20)
+    row.detail:SetWidth(196)
+    row.detail:SetHeight(14)
+    row.detail:SetJustifyH("LEFT")
+    row.detail:SetWordWrap(false)
+    row.detail:SetTextColor(0.78, 0.72, 0.58)
+    row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.value:SetPoint("TOPRIGHT", -6, -4)
+    row.value:SetWidth(46)
+    row.value:SetHeight(14)
+    row.value:SetJustifyH("RIGHT")
+    row:SetScript("OnEnter", function(self)
+        if self.tooltipText then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.tooltipText, 1, 0.82, 0.25)
+            GameTooltip:Show()
+        end
+    end)
+    row:SetScript("OnLeave", function(self)
+        if GameTooltip:GetOwner() == self then
+            GameTooltip:Hide()
+        end
+    end)
+    pool[index] = row
+    return row
+end
+
+local STANDING_NAMES = {
+    "Hated", "Hostile", "Unfriendly", "Neutral",
+    "Friendly", "Honored", "Revered", "Exalted",
+}
+
+local function RefreshReputation()
+    if not repChild then return end
+    local y, index = -12, 0
+    for i = 1, GetNumFactions() do
+        local name, _, standing, barMin, barMax, barValue,
+            _, _, isHeader, isCollapsed = GetFactionInfo(i)
+        if name then
+            index = index + 1
+            local row = GetListRow(repRows, repChild, index)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", repChild, "TOPLEFT", 6, y)
+            row.tooltipText = nil
+            if isHeader then
+                row:SetHeight(22)
+                row.label:SetWidth(196)
+                row.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+                row.label:SetText((isCollapsed and "+ " or "- ") .. name)
+                row.label:SetTextColor(1, 0.82, 0.25)
+                row.detail:SetText("")
+                row.value:SetText("")
+                y = y - 23
+                local factionIndex, collapsed = i, isCollapsed
+                row:SetScript("OnClick", function()
+                    if collapsed then
+                        ExpandFactionHeader(factionIndex)
+                    else
+                        CollapseFactionHeader(factionIndex)
+                    end
+                    RefreshReputation()
+                end)
+            else
+                row:SetHeight(36)
+                row.label:SetWidth(196)
+                row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+                row.label:SetText(name)
+                row.label:SetTextColor(0.92, 0.85, 0.65)
+                local standingName = STANDING_NAMES[standing] or ""
+                if barMax and barMax > barMin then
+                    row.detail:SetText(standingName .. "  " ..
+                        FormatNum(barValue - barMin) .. " / " .. FormatNum(barMax - barMin))
+                else
+                    row.detail:SetText(standingName)
+                end
+                row.value:SetText("")
+                row:SetScript("OnClick", nil)
+                y = y - 37
+            end
+            row:Show()
+        end
+    end
+    for i = index + 1, #repRows do repRows[i]:Hide() end
+    repChild:SetHeight(math.max(420, -y + 10))
+end
+
+local function RefreshCurrency()
+    if not currencyChild then return end
+    local y, index = -12, 0
+    local function AddRow(label, value, header)
+        index = index + 1
+        local row = GetListRow(currencyRows, currencyChild, index)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", currencyChild, "TOPLEFT", 6, y)
+        row:SetHeight(22)
+        row.detail:SetText("")
+        row.tooltipText = nil
+        if header then
+            row.label:SetFontObject("GameFontNormal")
+            row.label:SetWidth(196)
+            row.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+            row.label:SetText(label)
+            row.label:SetTextColor(1, 0.82, 0.25)
+            row.value:SetText("")
+        else
+            -- Balanced columns in the 212px row: 150px name +
+            -- 46px value (8px left / 6px right margins). Both
+            -- fonts shrink for long text so neither the name
+            -- ("Lifetime Honorable Kills", "Strand of the
+            -- Ancients Mark of Honor") nor large values
+            -- (honor 46,802) truncate. Tooltip is the backup.
+            local numericValue = tonumber(value)
+            local valueText = numericValue and FormatNum(numericValue)
+                or tostring(value)
+            row.label:SetFontObject("GameFontHighlightSmall")
+            local fontFile, _, fontFlags = row.label:GetFont()
+            if fontFile then
+                local size = 10
+                if #label > 32 then size = 8
+                elseif #label > 26 then size = 9 end
+                row.label:SetFont(fontFile, size, fontFlags)
+            end
+            row.label:SetWidth(150)
+            row.label:SetWordWrap(false)
+            row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+            row.label:SetText(label)
+            row.label:SetTextColor(0.92, 0.85, 0.65)
+            row.value:SetFontObject("GameFontHighlightSmall")
+            local valueFont, _, valueFlags = row.value:GetFont()
+            if valueFont then
+                local valueSize = 10
+                if #valueText > 8 then valueSize = 8
+                elseif #valueText > 6 then valueSize = 9 end
+                row.value:SetFont(valueFont, valueSize, valueFlags)
+            end
+            row.value:SetWidth(46)
+            row.value:SetWordWrap(false)
+            row.value:SetText(valueText)
+            row.tooltipText = label .. ": " .. valueText
+        end
+        row:SetScript("OnClick", nil)
+        row:Show()
+        y = y - 23
+    end
+    AddRow("Player vs. Player", "", true)
+    if GetHonorCurrency then AddRow("Honor Points", GetHonorCurrency()) end
+    if GetArenaCurrency then AddRow("Arena Points", GetArenaCurrency()) end
+    local kills = GetPVPLifetimeStats and GetPVPLifetimeStats()
+    if kills then AddRow("Lifetime Honorable Kills", kills) end
+    if GetCurrencyListSize then
+        AddRow("Currency", "", true)
+        for i = 1, GetCurrencyListSize() do
+            local name, isHeader, _, _, _, count = GetCurrencyListInfo(i)
+            if name and not isHeader then
+                AddRow(name, count or 0)
+            elseif name and isHeader then
+                AddRow(name, "", true)
+            end
+        end
+    end
+    for i = index + 1, #currencyRows do currencyRows[i]:Hide() end
+    currencyChild:SetHeight(math.max(420, -y + 10))
+end
+
+-- Window ---------------------------------------------------
+
+local function RefreshHeader()
+    local name = UnitName("player") or ""
+    local className = UnitClass("player") or ""
+    local raceName = UnitRace("player") or ""
+    local level = UnitLevel("player") or 1
+    if titleText then titleText:SetText(name) end
+    if classText then
+        classText:SetText(raceName .. " " .. className ..
+            " - Level " .. level)
+    end
+    if versionText then
+        versionText:SetText("|cff888888v" .. VERSION .. "|r")
+    end
+end
+
+local function RefreshModel()
+    if model then
+        model:ClearModel()
+        model:SetUnit("player")
+        model:SetRotation(rotation)
+        if model.SetModelScale then model:SetModelScale(1.25) end
+        model:SetPosition(zoom, 0, -0.05)
+    end
+end
+
+local function RefreshAll()
+    RefreshHeader()
+    RefreshEquipment()
+    RefreshStats()
+    if currentTab == "reputation" then RefreshReputation() end
+    if currentTab == "currency" then RefreshCurrency() end
+end
+
+local function SelectTab(tab)
+    currentTab = tab
+    GetDB().tab = tab
+    for key, panel in pairs(panels) do
+        if key == tab then panel:Show() else panel:Hide() end
+    end
+    for key, button in pairs(tabButtons) do
+        if key == tab then
+            button:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+            button:SetBackdropColor(0.25, 0.19, 0.07, 1)
+        else
+            button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+            button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+        end
+    end
+    RefreshAll()
+end
+
+local scrollCounter = 0
+local function CreateScrollPanel(parent, x, y, width, height)
+    scrollCounter = scrollCounter + 1
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    panel:SetWidth(width)
+    panel:SetHeight(height)
+    ApplyPanelSkin(panel)
+    local scroll = CreateFrame("ScrollFrame",
+        "CharForeverScroll" .. scrollCounter, panel,
+        "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 6, -6)
+    scroll:SetPoint("BOTTOMRIGHT", -28, 6)
+    local child = CreateFrame("Frame", nil, scroll)
+    child:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+    child:SetWidth(width - 40)
+    child:SetHeight(height)
+    scroll:SetScrollChild(child)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then
+            bar:SetValue(bar:GetValue() - delta * 42)
+        end
+    end)
+    return panel, scroll, child
+end
+
+local function CreateModelButton(parent, text, x, y, onClick, tooltip)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetWidth(26)
+    button:SetHeight(22)
+    button:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", x, y)
+    button:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button:SetBackdropColor(0.09, 0.06, 0.04, 1)
+    button:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("CENTER", 0, 0)
+    label:SetTextColor(1, 0.82, 0.25)
+    label:SetText(text)
+    button:SetScript("OnClick", onClick)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(tooltip)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return button
+end
+
+local function CreateTabButton(parent, key, icon, x, tooltip)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetWidth(34)
+    button:SetHeight(34)
+    button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", x, -38)
+    button:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+    local texture = button:CreateTexture(nil, "ARTWORK")
+    texture:SetPoint("TOPLEFT", 3, -3)
+    texture:SetPoint("BOTTOMRIGHT", -3, 3)
+    texture:SetTexture(icon)
+    texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    button:SetScript("OnClick", function() SelectTab(key) end)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(tooltip)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    tabButtons[key] = button
+    return button
+end
+
+local function CreateMainFrame()
+    frame = CreateFrame("Frame", "CharForeverFrame", UIParent)
+    frame:SetWidth(700)
+    frame:SetHeight(520)
+    frame:SetFrameStrata("MEDIUM")
+    frame:SetToplevel(true)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        SavePosition()
+    end)
+    ApplyWindowSkin(frame)
+    frame:Hide()
+    tinsert(UISpecialFrames, "CharForeverFrame")
+
+    -- Portrait ring, top-left, like Forever.
+    local iconFrame = CreateFrame("Frame", nil, frame)
+    iconFrame:SetWidth(40)
+    iconFrame:SetHeight(40)
+    iconFrame:SetPoint("TOPLEFT", 6, -3)
+    local portrait = iconFrame:CreateTexture(nil, "ARTWORK")
+    portrait:SetPoint("TOPLEFT", 9, -9)
+    portrait:SetPoint("BOTTOMRIGHT", -9, 9)
+    SetPortraitTexture(portrait, "player")
+    local ring = iconFrame:CreateTexture(nil, "OVERLAY")
+    ring:SetAllPoints(iconFrame)
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    ring:SetVertexColor(0.85, 0.70, 0.35)
+    frame.portrait = portrait
+
+    titleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    titleText:SetPoint("TOP", frame, "TOP", -90, -12)
+    titleText:SetJustifyH("CENTER")
+    titleText:SetTextColor(1, 1, 1)
+
+    classText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    classText:SetPoint("TOP", frame, "TOP", -90, -34)
+    classText:SetJustifyH("CENTER")
+    classText:SetTextColor(1, 0.82, 0.25)
+
+    versionText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    versionText:SetPoint("LEFT", titleText, "RIGHT", 8, -2)
+
+    CreateCloseButton(frame, function() frame:Hide() end)
+
+    -- Left: paperdoll + model.
+    local doll = CreateFrame("Frame", nil, frame)
+    doll:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -58)
+    doll:SetWidth(400)
+    doll:SetHeight(448)
+    ApplyPanelSkin(doll)
+
+    model = CreateFrame("PlayerModel", nil, doll)
+    model:SetPoint("TOPLEFT", doll, "TOPLEFT", 46, -2)
+    model:SetPoint("BOTTOMRIGHT", doll, "BOTTOMRIGHT", -46, 68)
+    model:EnableMouse(true)
+    model:SetScript("OnMouseDown", function(self, button)
+        if button == "LeftButton" then
+            draggingModel = true
+            local x = GetCursorPosition()
+            lastCursorX = x
+        end
+    end)
+    model:SetScript("OnMouseUp", function()
+        draggingModel = false
+    end)
+    model:SetScript("OnUpdate", function(self)
+        if draggingModel then
+            local x = GetCursorPosition()
+            rotation = rotation + (x - lastCursorX) * 0.01
+            lastCursorX = x
+            self:SetRotation(rotation)
+        end
+    end)
+    model:SetScript("OnMouseWheel", function(self, delta)
+        zoom = math.max(-1.2, math.min(0.8, zoom + delta * 0.12))
+        self:SetPosition(zoom, 0, -0.05)
+    end)
+    model:EnableMouseWheel(true)
+
+    for i, slot in ipairs(LEFT_SLOTS) do
+        CreateEquipButton(doll, slot, 8, -10 - (i - 1) * 46)
+    end
+    for i, slot in ipairs(RIGHT_SLOTS) do
+        CreateEquipButton(doll, slot, 354, -10 - (i - 1) * 46)
+    end
+    for i, slot in ipairs(BOTTOM_SLOTS) do
+        CreateEquipButton(doll, slot, 128 + (i - 1) * 52, -390)
+    end
+
+    CreateModelButton(doll, "<", 50, 12, function()
+        rotation = rotation - 0.35
+        model:SetRotation(rotation)
+    end, "Rotate left")
+    CreateModelButton(doll, ">", 80, 12, function()
+        rotation = rotation + 0.35
+        model:SetRotation(rotation)
+    end, "Rotate right")
+    CreateModelButton(doll, "+", 276, 12, function()
+        zoom = math.min(0.8, zoom + 0.15)
+        model:SetPosition(zoom, 0, -0.05)
+    end, "Zoom in")
+    CreateModelButton(doll, "-", 306, 12, function()
+        zoom = math.max(-1.2, zoom - 0.15)
+        model:SetPosition(zoom, 0, -0.05)
+    end, "Zoom out")
+    CreateModelButton(doll, "R", 336, 12, function()
+        rotation, zoom = 0, 0.45
+        RefreshModel()
+    end, "Reset view")
+
+    -- Right: tabs + panels.
+    CreateTabButton(frame, "character",
+        "Interface\\Icons\\INV_Misc_Head_Human_01", -128, "Character")
+    CreateTabButton(frame, "reputation",
+        "Interface\\Icons\\INV_Misc_Note_01", -88, "Reputation")
+    CreateTabButton(frame, "currency",
+        "Interface\\Icons\\INV_Misc_Coin_01", -48, "Currency")
+
+    local statsPanel
+    statsPanel, statsScroll, statsChild =
+        CreateScrollPanel(frame, 424, -80, 264, 428)
+    panels.character = statsPanel
+
+    local repPanel, _, repChildFrame =
+        CreateScrollPanel(frame, 424, -80, 264, 428)
+    repChild = repChildFrame
+    panels.reputation = repPanel
+
+    local currencyPanel, _, currencyChildFrame =
+        CreateScrollPanel(frame, 424, -80, 264, 428)
+    currencyChild = currencyChildFrame
+    panels.currency = currencyPanel
+
+    frame:SetScript("OnShow", function()
+        SetPortraitTexture(frame.portrait, "player")
+        RefreshModel()
+        SelectTab(GetDB().tab or "character")
+    end)
+end
+
+local function ToggleCharForever(tab)
+    if not frame then CreateMainFrame() end
+    if frame:IsShown() and (not tab or tab == currentTab) then
+        frame:Hide()
+    else
+        RestorePosition()
+        frame:Show()
+        if tab then SelectTab(tab) end
+    end
+end
+
+-- Events / hooks -------------------------------------------
+
+local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("ADDON_LOADED")
+eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+eventFrame:RegisterEvent("UNIT_STATS")
+eventFrame:RegisterEvent("UNIT_ATTACK_POWER")
+eventFrame:RegisterEvent("UNIT_RANGED_ATTACK_POWER")
+eventFrame:RegisterEvent("UNIT_DAMAGE")
+eventFrame:RegisterEvent("UNIT_ATTACK_SPEED")
+eventFrame:RegisterEvent("UNIT_RESISTANCES")
+eventFrame:RegisterEvent("UNIT_MAXHEALTH")
+eventFrame:RegisterEvent("UNIT_MAXMANA")
+eventFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+eventFrame:RegisterEvent("UPDATE_INVENTORY_DURABILITY")
+eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
+eventFrame:RegisterEvent("PLAYER_XP_UPDATE")
+eventFrame:RegisterEvent("UPDATE_FACTION")
+eventFrame:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
+eventFrame:RegisterEvent("PLAYER_PORTRAIT_UPDATE")
+
+eventFrame:SetScript("OnEvent", function(self, event, arg1)
+    if event == "ADDON_LOADED" and arg1 == ADDON then
+        GetDB()
+        if not originalToggleCharacter then
+            originalToggleCharacter = ToggleCharacter
+            ToggleCharacter = function(tab)
+                if tab == "PaperDollFrame" or tab == nil then
+                    ToggleCharForever("character")
+                elseif tab == "ReputationFrame" then
+                    ToggleCharForever("reputation")
+                elseif tab == "TokenFrame" then
+                    ToggleCharForever("currency")
+                else
+                    originalToggleCharacter(tab)
+                end
+            end
+        end
+        return
+    end
+    if event == "PLAYER_PORTRAIT_UPDATE" and frame and frame.portrait then
+        SetPortraitTexture(frame.portrait, "player")
+    end
+    if frame and frame:IsShown() then
+        if event == "PLAYER_EQUIPMENT_CHANGED" then
+            RefreshEquipment()
+            RefreshModel()
+        end
+        RefreshAll()
+    end
+end)
+
+SLASH_CHARFOREVER1 = "/charforever"
+SLASH_CHARFOREVER2 = "/cforever"
+SlashCmdList["CHARFOREVER"] = function(msg)
+    msg = string.lower(string.trim(msg or ""))
+    if msg == "" then
+        ToggleCharForever()
+    elseif msg == "default" then
+        if originalToggleCharacter then
+            originalToggleCharacter("PaperDollFrame")
+        end
+    elseif msg == "reputation" or msg == "rep" then
+        ToggleCharForever("reputation")
+    elseif msg == "currency" then
+        ToggleCharForever("currency")
+    elseif msg == "reset" then
+        local db = GetDB()
+        db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
+        db.scale = 1
+        if frame then RestorePosition() end
+        Print("Position and scale reset.")
+    elseif string.sub(msg, 1, 5) == "scale" then
+        local value = tonumber(string.sub(msg, 7))
+        if value and value >= 0.5 and value <= 1.5 then
+            GetDB().scale = value
+            if frame then frame:SetScale(value) end
+            Print("Scale set to " .. value .. ".")
+        else
+            Print("Usage: /charforever scale 0.5-1.5")
+        end
+    elseif msg == "version" then
+        Print("Version " .. VERSION)
+    else
+        Print("Commands: /charforever, reputation, currency, " ..
+            "default, reset, scale <0.5-1.5>, version")
+    end
+end

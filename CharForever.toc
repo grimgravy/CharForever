@@ -1,0 +1,8 @@
+## Interface: 30300
+## Title: CharForever
+## Notes: Character sheet in WoW Forever style for 3.3.5a
+## Author: DesconCore
+## Version: 1.0.6
+## SavedVariables: CharForeverDB
+
+CharForever.lua
