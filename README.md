@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.17
+Version: 1.3.19
 
 ## Install
 
@@ -40,10 +40,13 @@ Version: 1.3.17
   of the left column, left side of the right column, above the
   weapons) open a dark/gold list of equippable bag items for
   that slot, icon + quality-colored name, scrollable; click an
-  item to equip it. Works on empty slots too. Click elsewhere
+  item to equip it (Alt+click a list item equips it too).
+  Works on empty slots too. Click elsewhere
   or press Esc to close. In combat only weapon swaps are allowed.
-  **Alt+click** an equipped item opens the same swap list, and
-  holding **Alt** while hovering an equipped item highlights
+  **Alt+click** an equipped or empty slot equips the best
+  alternative for that slot from your bags (highest item
+  level, then quality), and
+  holding **Shift** while hovering an equipped item highlights
   all the swap arrows and shows a comparison tooltip (the item
   on your cursor, or the best alternative for that slot from
   your bags) with the stat change versus the equipped item,
@@ -55,9 +58,9 @@ Version: 1.3.17
   combat, cooldown spiral on the slot). Right-clicking any
   other equipped item does nothing, so gear never
   drops into your bags by accident. Unequip by dragging the
-  item to your bags, Alt-hovering it and clicking the bag
+  item to your bags, Shift-hovering it and clicking the bag
   icon beside the tooltip, or swap it with the slot arrows /
-  Alt+click. Drag items on/off slots, Shift-click to link,
+  Alt+click (equips the best bag alternative). Drag items on/off slots, Shift-click to link,
   Ctrl-click for the dressing room. Equipment changes are
   blocked in combat with a chat message. Because the trinket
   buttons are secure, opening/closing/moving the window
@@ -134,6 +137,7 @@ Version: 1.3.17
 - Average item level is the mean of equipped items (shirt
   excluded), not a gear score.
 
-Hold Alt while hovering an equipped slot to highlight the swap
-arrows; Alt+click the equipped item (or Alt+click in BagForever)
-to swap it.
+Hold Shift while hovering an equipped slot to highlight the swap
+arrows; Alt+click the equipped item to equip the best bag
+alternative for that slot, or click a swap arrow to pick from
+the list (Alt+click a list item equips it).

@@ -1,9 +1,9 @@
--- CharForever 1.3.17
+-- CharForever 1.3.19
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.17"
+local VERSION = "1.3.19"
 local ADDON = "CharForever"
 
 local frame
@@ -11,7 +11,7 @@ local model
 local titleText, classText, versionText
 local equipButtons = {}
 local hoveredEquipButton
-local altBagButton, altBagOwner, altBagHideAt
+local shiftBagButton, shiftBagOwner, shiftBagHideAt
 local statRows = {}
 local repRows = {}
 local currencyRows = {}
@@ -38,7 +38,7 @@ local swapRows, swapScroll, swapChild
 local swapSlot
 local swapArrows = {}
 local hoveredSwapArrow
-local altArrowsHighlighted = false
+local shiftArrowsHighlighted = false
 local RefreshSets
 local RefreshModel
 local selectedSetIndex
@@ -360,6 +360,8 @@ local function GetSwapRow(index)
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row:SetScript("OnClick", function(self)
+        -- Click or Alt+click a bag alternative to equip it
+        -- into the slot this list was opened for.
         EquipBagItem(self.bag, self.bagSlot, swapSlot, self.link)
     end)
     swapRows[index] = row
@@ -522,13 +524,13 @@ local function StyleSwapArrow(arrow, highlighted)
     end
 end
 
--- Holding Alt over an equipped item lights up every swap
+-- Holding Shift over an equipped item lights up every swap
 -- arrow, so the swap affordance is obvious.
 local function SetSwapArrowsHighlighted(highlighted)
-    altArrowsHighlighted = highlighted and true or false
+    shiftArrowsHighlighted = highlighted and true or false
     for _, arrow in pairs(swapArrows) do
         StyleSwapArrow(arrow,
-            altArrowsHighlighted or arrow == hoveredSwapArrow)
+            shiftArrowsHighlighted or arrow == hoveredSwapArrow)
     end
 end
 
@@ -574,13 +576,13 @@ local function CreateSwapArrow(parent, slot, x, y, side)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Swap " .. (SLOT_NAMES[slot] or "item"))
         GameTooltip:AddLine(
-            "Alt+click the equipped item does the same.",
+            "Alt+click the equipped item equips the best bag alternative.",
             0.5, 0.5, 0.5)
         GameTooltip:Show()
     end)
     arrow:SetScript("OnLeave", function(self)
         if hoveredSwapArrow == self then hoveredSwapArrow = nil end
-        StyleSwapArrow(self, altArrowsHighlighted)
+        StyleSwapArrow(self, shiftArrowsHighlighted)
         GameTooltip:Hide()
     end)
     return arrow
@@ -588,7 +590,7 @@ end
 
 
 -- Stat difference between a candidate item and the equipped one,
--- shown under the comparison tooltip while holding Alt.
+-- shown under the comparison tooltip while holding Shift.
 local STAT_NAMES = {
     ITEM_MOD_STRENGTH_SHORT = "Strength",
     ITEM_MOD_AGILITY_SHORT = "Agility",
@@ -660,13 +662,14 @@ local COMPARE_EQUIP_SLOTS = {
     INVTYPE_RELIC = {18}, INVTYPE_TABARD = {19},
 }
 -- Best alternative for an equipment slot sitting in the bags
--- (highest item level, then quality), for Alt comparison.
+-- (highest item level, then quality), for Shift comparison.
 local function BestBagItemForSlot(slot)
-    local bestLink, bestLevel, bestQuality
+    local bestLink, bestLevel, bestQuality, bestBag, bestBagSlot
+    local equippedLink = GetInventoryItemLink("player", slot)
     for bag = 0, 4 do
         for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
             local link = GetContainerItemLink(bag, bagSlot)
-            if link then
+            if link and link ~= equippedLink then
                 local _, _, quality, itemLevel, _, _, _, _, equipLoc =
                     GetItemInfo(link)
                 local slots = equipLoc and COMPARE_EQUIP_SLOTS[equipLoc]
@@ -681,6 +684,8 @@ local function BestBagItemForSlot(slot)
                                 bestLink = link
                                 bestLevel = itemLevel
                                 bestQuality = quality
+                                bestBag = bag
+                                bestBagSlot = bagSlot
                             end
                         end
                     end
@@ -688,32 +693,32 @@ local function BestBagItemForSlot(slot)
             end
         end
     end
-    return bestLink
+    return bestLink, bestBag, bestBagSlot
 end
 
 
 -- "Place In Bags" bag icon, like the default sheet in Alan's
--- photos: holding Alt over an equipped item shows a small bag
+-- photos: holding Shift over an equipped item shows a small bag
 -- button between the slot and its tooltip (the tooltip shifts
 -- right to make room, comparison tooltip stays to its right).
 -- Clicking the bag unequips that item into the bags. Moving
 -- the mouse from the slot onto the bag must not dismiss it, so
 -- hiding is delayed briefly and cancelled while the mouse is
--- over either the slot or the bag; releasing Alt while already
+-- over either the slot or the bag; releasing Shift while already
 -- over the bag also keeps it clickable.
-local function HideAltBagButton(hideTooltips)
-    altBagHideAt = nil
-    altBagOwner = nil
-    if altBagButton then altBagButton:Hide() end
+local function HideShiftBagButton(hideTooltips)
+    shiftBagHideAt = nil
+    shiftBagOwner = nil
+    if shiftBagButton then shiftBagButton:Hide() end
     if hideTooltips then
         if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:Hide()
     end
 end
 
-local function ScheduleAltBagHide()
-    if altBagButton and altBagButton:IsShown() then
-        altBagHideAt = GetTime() + 0.35
+local function ScheduleShiftBagHide()
+    if shiftBagButton and shiftBagButton:IsShown() then
+        shiftBagHideAt = GetTime() + 0.35
     end
 end
 
@@ -740,13 +745,13 @@ local function PlaceEquippedInBags(slot)
         ClearCursor()
         Print("Your bags are full.")
     end
-    HideAltBagButton(true)
+    HideShiftBagButton(true)
     RefreshEquipment()
     if RefreshModel then RefreshModel() end
 end
 
-local function CreateAltBagButton()
-    if altBagButton then return altBagButton end
+local function CreateShiftBagButton()
+    if shiftBagButton then return shiftBagButton end
     local button = CreateFrame("Button", "CharForeverPlaceInBags",
         UIParent)
     button:SetWidth(36)
@@ -779,13 +784,13 @@ local function CreateAltBagButton()
     highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
     highlight:SetBlendMode("ADD")
     button:SetScript("OnEnter", function(self)
-        altBagHideAt = nil
+        shiftBagHideAt = nil
         if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Place In Bags")
-        if altBagOwner then
+        if shiftBagOwner then
             local link = GetInventoryItemLink("player",
-                altBagOwner.slot)
+                shiftBagOwner.slot)
             if link then
                 GameTooltip:AddLine(link, 0.5, 0.5, 0.5)
             end
@@ -793,35 +798,35 @@ local function CreateAltBagButton()
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function()
-        ScheduleAltBagHide()
+        ScheduleShiftBagHide()
     end)
     button:SetScript("OnClick", function()
-        if altBagOwner then
-            PlaceEquippedInBags(altBagOwner.slot)
+        if shiftBagOwner then
+            PlaceEquippedInBags(shiftBagOwner.slot)
         end
     end)
     button:SetScript("OnUpdate", function(self)
-        if not altBagHideAt then return end
+        if not shiftBagHideAt then return end
         if self:IsMouseOver() or
-            (altBagOwner and altBagOwner:IsMouseOver()) then
-            altBagHideAt = nil
+            (shiftBagOwner and shiftBagOwner:IsMouseOver()) then
+            shiftBagHideAt = nil
             return
         end
-        if GetTime() >= altBagHideAt then
+        if GetTime() >= shiftBagHideAt then
             local owner = GameTooltip:GetOwner()
-            HideAltBagButton(owner == self or
-                owner == altBagOwner)
+            HideShiftBagButton(owner == self or
+                owner == shiftBagOwner)
         end
     end)
     button:Hide()
-    altBagButton = button
+    shiftBagButton = button
     return button
 end
 
-local function ShowAltBagButton(owner)
-    local button = CreateAltBagButton()
-    altBagOwner = owner
-    altBagHideAt = nil
+local function ShowShiftBagButton(owner)
+    local button = CreateShiftBagButton()
+    shiftBagOwner = owner
+    shiftBagHideAt = nil
     button:ClearAllPoints()
     button:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
     button:Show()
@@ -892,12 +897,18 @@ local function CreateEquipButton(parent, slot, x, y)
     highlight:SetBlendMode("ADD")
 
     local function EquipButtonClick(self, mouseButton)
-        -- Alt+click an equipped item opens the same swap
-        -- list as its arrow.
+        -- Alt+click an equipped (or empty) slot equips the
+        -- best alternative for that slot from your bags
+        -- (highest item level, then quality). The swap
+        -- arrows still open the full list to pick manually.
         if mouseButton == "LeftButton" and IsAltKeyDown() and
             not CursorHasItem() then
-            OpenSwapMenu(self.slot, swapArrows[self.slot] or self,
-                self.swapSide)
+            local link, bag, bagSlot = BestBagItemForSlot(self.slot)
+            if link and bag and bagSlot then
+                EquipBagItem(bag, bagSlot, self.slot, link)
+            else
+                Print("No items in your bags for this slot.")
+            end
             return
         end
         EquipClick(self, mouseButton)
@@ -924,9 +935,9 @@ local function CreateEquipButton(parent, slot, x, y)
     end)
     button:SetScript("OnEnter", function(self)
         hoveredEquipButton = self
-        SetSwapArrowsHighlighted(IsAltKeyDown())
+        SetSwapArrowsHighlighted(IsShiftKeyDown())
         local equipped = GetInventoryItemTexture("player", self.slot)
-        local showBag = equipped and IsAltKeyDown()
+        local showBag = equipped and IsShiftKeyDown()
         if showBag then
             -- Shift the tooltip right so the bag icon fits
             -- between the slot and the tooltip, like the
@@ -935,13 +946,13 @@ local function CreateEquipButton(parent, slot, x, y)
             GameTooltip:ClearAllPoints()
             GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", 44, 0)
         else
-            HideAltBagButton(false)
+            HideShiftBagButton(false)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         end
         if equipped then
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
-                "Alt+click to swap, hold Alt to compare", 0.5, 0.5, 0.5)
+                "Alt+click to equip best from bags, hold Shift to compare", 0.5, 0.5, 0.5)
             if showBag then
                 GameTooltip:AddLine(
                     "Click the bag icon to place in bags",
@@ -957,15 +968,15 @@ local function CreateEquipButton(parent, slot, x, y)
         else
             GameTooltip:SetText(SLOT_NAMES[self.slot] or "Empty")
             GameTooltip:AddLine(
-                "Alt+click to equip from your bags", 0.5, 0.5, 0.5)
+                "Alt+click to equip best from your bags", 0.5, 0.5, 0.5)
         end
         GameTooltip:Show()
-        if showBag then ShowAltBagButton(self) end
-        -- Alt hover comparison, like the default sheet: the item
+        if showBag then ShowShiftBagButton(self) end
+        -- Shift hover comparison, like the default sheet: the item
         -- on the cursor if there is one, otherwise the best
         -- alternative for this slot from the bags, with the stat
         -- change versus the equipped item.
-        if IsAltKeyDown() and ShoppingTooltip1 then
+        if IsShiftKeyDown() and ShoppingTooltip1 then
             local kind, _, cursorLink = GetCursorInfo()
             local compareLink, compareLabel
             if kind == "item" and cursorLink then
@@ -997,11 +1008,11 @@ local function CreateEquipButton(parent, slot, x, y)
     button:SetScript("OnLeave", function(self)
         if hoveredEquipButton == self then hoveredEquipButton = nil end
         SetSwapArrowsHighlighted(false)
-        if altBagButton and altBagButton:IsShown() and
-            altBagOwner == self then
+        if shiftBagButton and shiftBagButton:IsShown() and
+            shiftBagOwner == self then
             -- Mouse may be heading for the bag icon: keep the
             -- tooltips up briefly instead of dismissing them.
-            ScheduleAltBagHide()
+            ScheduleShiftBagHide()
         else
             if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
             GameTooltip:Hide()
@@ -3835,7 +3846,7 @@ local function CreateMainFrame()
     frame:SetScript("OnHide", function()
         pendingHide = false
         CloseSwapMenu()
-        HideAltBagButton(true)
+        HideShiftBagButton(true)
     end)
     frame:SetScript("OnShow", function()
         SetPortraitTexture(frame.portrait, "player")
@@ -3970,7 +3981,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         return
     end
     if event == "MODIFIER_STATE_CHANGED" then
-        -- Pressing/releasing Alt while hovering an equipped
+        -- Pressing/releasing Shift while hovering an equipped
         -- item lights/dims the swap arrows and refreshes
         -- the tooltip/compare right away.
         if hoveredEquipButton then
