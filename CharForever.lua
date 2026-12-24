@@ -1,9 +1,9 @@
--- CharForever 1.0.9
+-- CharForever 1.2.0
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.0.9"
+local VERSION = "1.2.0"
 local ADDON = "CharForever"
 
 local frame
@@ -22,6 +22,13 @@ local zoom = 0.45
 local draggingModel = false
 local lastCursorX = 0
 local originalToggleCharacter
+local dollFrame, swapMenu, swapCatcher, swapTitle, swapEmpty
+local swapRows, swapScroll, swapChild
+local swapSlot
+local RefreshSets
+local selectedSetIndex
+local setIconButtons = {}
+local setsChild, setsEmptyText, selectedSetText
 
 local function Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd140CharForever:|r " .. msg)
@@ -251,6 +258,267 @@ local function EquipClick(button, mouseButton)
     else
         PickupInventoryItem(slot)
     end
+end
+
+
+-- Equipment swap arrows / dropdown -----------------------
+
+local EQUIP_LOC_SLOTS = {
+    INVTYPE_HEAD = {1}, INVTYPE_NECK = {2}, INVTYPE_SHOULDER = {3},
+    INVTYPE_BODY = {4}, INVTYPE_CHEST = {5}, INVTYPE_ROBE = {5},
+    INVTYPE_WAIST = {6}, INVTYPE_LEGS = {7}, INVTYPE_FEET = {8},
+    INVTYPE_WRIST = {9}, INVTYPE_HAND = {10},
+    INVTYPE_FINGER = {11, 12}, INVTYPE_TRINKET = {13, 14},
+    INVTYPE_CLOAK = {15}, INVTYPE_WEAPON = {16, 17},
+    INVTYPE_SHIELD = {17}, INVTYPE_2HWEAPON = {16},
+    INVTYPE_WEAPONMAINHAND = {16}, INVTYPE_WEAPONOFFHAND = {17},
+    INVTYPE_HOLDABLE = {17}, INVTYPE_RANGED = {18},
+    INVTYPE_RANGEDRIGHT = {18}, INVTYPE_THROWN = {18},
+    INVTYPE_RELIC = {18}, INVTYPE_TABARD = {19},
+}
+
+local function CloseSwapMenu()
+    if swapMenu then swapMenu:Hide() end
+    if swapCatcher then swapCatcher:Hide() end
+    swapSlot = nil
+end
+
+local function EquipBagItem(bag, bagSlot, slot, link)
+    if InCombatLockdown() and slot < 16 then
+        Print("You cannot change armor in combat. Weapons only.")
+        return
+    end
+    if InCombatLockdown() then
+        -- Weapon swap is allowed in combat.
+        EquipItemByName(link, slot)
+    else
+        PickupContainerItem(bag, bagSlot)
+        if CursorHasItem() then
+            PickupInventoryItem(slot)
+            if CursorHasItem() then ClearCursor() end
+        end
+    end
+    CloseSwapMenu()
+end
+
+local function GetSwapRow(index)
+    if swapRows[index] then return swapRows[index] end
+    local row = CreateFrame("Button", nil, swapChild)
+    row:SetWidth(238)
+    row:SetHeight(30)
+    row.bg = row:CreateTexture(nil, "BACKGROUND")
+    row.bg:SetAllPoints(row)
+    row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.9)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetWidth(24)
+    row.icon:SetHeight(24)
+    row.icon:SetPoint("LEFT", 4, 0)
+    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    row.label:SetPoint("LEFT", 34, 0)
+    row.label:SetWidth(200)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+    local highlight = row:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints(row)
+    highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+    highlight:SetBlendMode("ADD")
+    row:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetBagItem(self.bag, self.bagSlot)
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    row:SetScript("OnClick", function(self)
+        EquipBagItem(self.bag, self.bagSlot, swapSlot, self.link)
+    end)
+    swapRows[index] = row
+    return row
+end
+
+local function CreateSwapMenu()
+    swapCatcher = CreateFrame("Button", nil, frame)
+    swapCatcher:SetAllPoints(UIParent)
+    swapCatcher:SetFrameStrata("DIALOG")
+    swapCatcher:RegisterForClicks("AnyUp")
+    swapCatcher:SetScript("OnClick", CloseSwapMenu)
+    swapCatcher:Hide()
+
+    swapMenu = CreateFrame("Frame", "CharForeverSwapMenu", frame)
+    swapMenu:SetWidth(272)
+    swapMenu:SetFrameStrata("FULLSCREEN_DIALOG")
+    swapMenu:SetToplevel(true)
+    ApplyWindowSkin(swapMenu)
+    swapMenu:Hide()
+    tinsert(UISpecialFrames, "CharForeverSwapMenu")
+
+    swapTitle = swapMenu:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    swapTitle:SetPoint("TOPLEFT", 10, -8)
+    swapTitle:SetTextColor(1, 0.82, 0.25)
+
+    swapEmpty = swapMenu:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    swapEmpty:SetPoint("TOPLEFT", 10, -32)
+    swapEmpty:SetWidth(250)
+    swapEmpty:SetJustifyH("LEFT")
+    swapEmpty:SetText("No items in your bags for this slot.")
+
+    swapScroll = CreateFrame("ScrollFrame", "CharForeverSwapScroll",
+        swapMenu, "UIPanelScrollFrameTemplate")
+    swapScroll:SetPoint("TOPLEFT", 6, -28)
+    swapScroll:SetPoint("BOTTOMRIGHT", -28, 6)
+    swapChild = CreateFrame("Frame", nil, swapScroll)
+    swapChild:SetWidth(238)
+    swapChild:SetHeight(30)
+    swapScroll:SetScrollChild(swapChild)
+    swapScroll:EnableMouseWheel(true)
+    swapScroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then bar:SetValue(bar:GetValue() - delta * 62) end
+    end)
+    swapRows = {}
+end
+
+local function OpenSwapMenu(slot, anchor, side)
+    if swapSlot == slot and swapMenu and swapMenu:IsShown() then
+        CloseSwapMenu()
+        return
+    end
+    swapSlot = slot
+    local items = {}
+    for bag = 0, 4 do
+        for bagSlot = 1, GetContainerNumSlots(bag) do
+            local link = GetContainerItemLink(bag, bagSlot)
+            if link then
+                local name, _, quality, itemLevel, _, _, _, _, equipLoc,
+                    texture = GetItemInfo(link)
+                local slots = equipLoc and EQUIP_LOC_SLOTS[equipLoc]
+                if name and slots then
+                    for _, candidate in ipairs(slots) do
+                        if candidate == slot then
+                            table.insert(items, {
+                                bag = bag, bagSlot = bagSlot, link = link,
+                                name = name, quality = quality or 1,
+                                itemLevel = itemLevel or 0,
+                                texture = texture,
+                            })
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    table.sort(items, function(a, b)
+        if a.quality ~= b.quality then return a.quality > b.quality end
+        if a.itemLevel ~= b.itemLevel then
+            return a.itemLevel > b.itemLevel
+        end
+        return a.name < b.name
+    end)
+
+    swapTitle:SetText((SLOT_NAMES[slot] or "Slot") .. " (" ..
+        #items .. ")")
+    local visible = math.min(#items, 10)
+    swapMenu:SetHeight(38 + math.max(visible, 1) * 31)
+    if #items == 0 then
+        swapEmpty:Show()
+        swapScroll:Hide()
+    else
+        swapEmpty:Hide()
+        swapScroll:Show()
+    end
+    for index, item in ipairs(items) do
+        local row = GetSwapRow(index)
+        row.bag, row.bagSlot, row.link = item.bag, item.bagSlot, item.link
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", swapChild, "TOPLEFT", 0,
+            -(index - 1) * 31)
+        row.icon:SetTexture(item.texture)
+        row.label:SetText(item.name)
+        local color = ITEM_QUALITY_COLORS[item.quality]
+        if color then
+            row.label:SetTextColor(color.r, color.g, color.b)
+        else
+            row.label:SetTextColor(1, 1, 1)
+        end
+        row:Show()
+    end
+    for index = #items + 1, #swapRows do swapRows[index]:Hide() end
+    swapChild:SetHeight(math.max(30, #items * 31))
+    local bar = _G["CharForeverSwapScrollScrollBar"]
+    if bar then bar:SetValue(0) end
+
+    swapMenu:ClearAllPoints()
+    if side == "left" then
+        swapMenu:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 10)
+    elseif side == "right" then
+        swapMenu:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -4, 10)
+    else
+        swapMenu:SetPoint("BOTTOM", anchor, "TOP", 0, 4)
+    end
+    swapCatcher:Show()
+    swapMenu:Show()
+    swapMenu:Raise()
+    -- Keep the menu inside the window vertically.
+    local menuTop = swapMenu:GetTop()
+    local frameTop = frame:GetTop()
+    local menuBottom = swapMenu:GetBottom()
+    local frameBottom = frame:GetBottom()
+    if menuTop and frameTop and menuTop > frameTop - 4 then
+        local point, relative, relPoint, x, y = swapMenu:GetPoint()
+        swapMenu:SetPoint(point, relative, relPoint, x,
+            y - (menuTop - (frameTop - 4)))
+        menuBottom = swapMenu:GetBottom()
+    end
+    if menuBottom and frameBottom and menuBottom < frameBottom + 4 then
+        local point, relative, relPoint, x, y = swapMenu:GetPoint()
+        swapMenu:SetPoint(point, relative, relPoint, x,
+            y + ((frameBottom + 4) - menuBottom))
+    end
+end
+
+local function CreateSwapArrow(parent, slot, x, y, side)
+    local arrow = CreateFrame("Button", nil, parent)
+    if side == "bottom" then
+        arrow:SetWidth(18)
+        arrow:SetHeight(14)
+    else
+        arrow:SetWidth(14)
+        arrow:SetHeight(18)
+    end
+    arrow:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    arrow:SetFrameLevel(parent:GetFrameLevel() + 5)
+    arrow:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    arrow:SetBackdropColor(0.09, 0.06, 0.04, 1)
+    arrow:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    local text = arrow:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalSmall")
+    text:SetPoint("CENTER", 0, 0)
+    text:SetTextColor(1, 0.82, 0.25)
+    if side == "left" then text:SetText(">")
+    elseif side == "right" then text:SetText("<")
+    else text:SetText("^") end
+    arrow:SetScript("OnClick", function(self)
+        OpenSwapMenu(slot, self, side)
+    end)
+    arrow:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Swap " .. (SLOT_NAMES[slot] or "item"))
+        GameTooltip:Show()
+    end)
+    arrow:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        GameTooltip:Hide()
+    end)
+    return arrow
 end
 
 local function CreateEquipButton(parent, slot, x, y)
@@ -742,6 +1010,284 @@ local function RefreshCurrency()
     currencyChild:SetHeight(math.max(420, -y + 10))
 end
 
+-- Equipment Sets -------------------------------------------
+-- Own SavedVariables sets (per character), independent of the
+-- Blizzard equipment manager: each set stores the item link
+-- equipped in every slot plus an icon.
+
+local function GetSets()
+    local db = GetDB()
+    if not db.sets then db.sets = {} end
+    local key = (GetRealmName() or "?") .. "-" ..
+        (UnitName("player") or "?")
+    if not db.sets[key] then db.sets[key] = {} end
+    return db.sets[key]
+end
+
+local function ItemIDFromLink(link)
+    if not link then return nil end
+    return tonumber(string.match(link, "item:(%d+)"))
+end
+
+local function CaptureCurrentGear(set)
+    set.items = {}
+    set.icon = nil
+    for slot = 1, 19 do
+        local link = GetInventoryItemLink("player", slot)
+        if link then
+            set.items[slot] = link
+            if not set.icon then
+                set.icon = GetInventoryItemTexture("player", slot)
+            end
+        end
+    end
+    -- Prefer a visible piece as the set icon.
+    for _, slot in ipairs({ 5, 1, 16, 3, 7 }) do
+        if set.items[slot] then
+            set.icon = GetInventoryItemTexture("player", slot)
+            break
+        end
+    end
+    if not set.icon then
+        set.icon = "Interface\\Icons\\INV_Chest_Chain_04"
+    end
+end
+
+local function CreateNewSet(name)
+    local sets = GetSets()
+    if not name or string.trim(name) == "" then
+        name = "Set " .. (#sets + 1)
+    end
+    local set = { name = string.trim(name) }
+    CaptureCurrentGear(set)
+    table.insert(sets, set)
+    selectedSetIndex = #sets
+    Print("Equipment set saved: " .. set.name)
+    if RefreshSets then RefreshSets() end
+end
+
+local function SaveSelectedSet()
+    local sets = GetSets()
+    local set = selectedSetIndex and sets[selectedSetIndex]
+    if not set then
+        StaticPopup_Show("CHARFOREVER_NEW_SET")
+        return
+    end
+    CaptureCurrentGear(set)
+    Print("Equipment set updated: " .. set.name)
+    if RefreshSets then RefreshSets() end
+end
+
+local function FindBagItem(link)
+    local wantedID = ItemIDFromLink(link)
+    local idMatchBag, idMatchSlot
+    for bag = 0, 4 do
+        for bagSlot = 1, GetContainerNumSlots(bag) do
+            local bagLink = GetContainerItemLink(bag, bagSlot)
+            if bagLink then
+                if bagLink == link then
+                    return bag, bagSlot
+                elseif wantedID and
+                    ItemIDFromLink(bagLink) == wantedID and
+                    not idMatchBag then
+                    idMatchBag, idMatchSlot = bag, bagSlot
+                end
+            end
+        end
+    end
+    return idMatchBag, idMatchSlot
+end
+
+local function UnequipSlot(slot)
+    if not GetInventoryItemTexture("player", slot) then return true end
+    PickupInventoryItem(slot)
+    if not CursorHasItem() then return false end
+    PutItemInBackpack()
+    if CursorHasItem() then
+        for bag = 1, 4 do
+            PutItemInBag(bag + 19)
+            if not CursorHasItem() then break end
+        end
+    end
+    if CursorHasItem() then
+        ClearCursor()
+        return false
+    end
+    return true
+end
+
+local function EquipSelectedSet()
+    local sets = GetSets()
+    local set = selectedSetIndex and sets[selectedSetIndex]
+    if not set then
+        Print("Select an equipment set first.")
+        return
+    end
+    local inCombat = InCombatLockdown()
+    local missing = {}
+    local function Wanted(slot)
+        return set.items and set.items[slot]
+    end
+    local function Allowed(slot)
+        return not inCombat or slot >= 16
+    end
+    -- Unequip slots the set leaves empty first (frees the off
+    -- hand before a two-hander goes on, and so on).
+    for slot = 1, 19 do
+        if not Wanted(slot) and Allowed(slot) and
+            GetInventoryItemTexture("player", slot) then
+            if not UnequipSlot(slot) then
+                table.insert(missing,
+                    "No bag space to unequip " ..
+                    (SLOT_NAMES[slot] or slot))
+            end
+        end
+    end
+    -- Weapons first, then armor.
+    local order = { 16, 17, 18 }
+    for slot = 1, 15 do table.insert(order, slot) end
+    table.insert(order, 19)
+    for _, slot in ipairs(order) do
+        local link = Wanted(slot)
+        if link and Allowed(slot) then
+            local current = GetInventoryItemLink("player", slot)
+            if current ~= link then
+                local bag, bagSlot = FindBagItem(link)
+                if bag then
+                    PickupContainerItem(bag, bagSlot)
+                    if CursorHasItem() then
+                        PickupInventoryItem(slot)
+                        if CursorHasItem() then ClearCursor() end
+                    end
+                else
+                    -- Maybe it is equipped in the paired slot
+                    -- (rings/trinkets/weapons): swap from there.
+                    local swapped = false
+                    for other = 1, 19 do
+                        if other ~= slot then
+                            local otherLink =
+                                GetInventoryItemLink("player", other)
+                            if otherLink == link then
+                                PickupInventoryItem(other)
+                                if CursorHasItem() then
+                                    PickupInventoryItem(slot)
+                                    if CursorHasItem() then
+                                        ClearCursor()
+                                    end
+                                    swapped = true
+                                end
+                                break
+                            end
+                        end
+                    end
+                    if not swapped and
+                        ItemIDFromLink(current) ~=
+                        ItemIDFromLink(link) then
+                        local name = GetItemInfo(link) or
+                            string.match(link, "%[(.-)%]") or link
+                        table.insert(missing, name)
+                    end
+                end
+            end
+        end
+    end
+    if inCombat then
+        Print("In combat only weapons were swapped for set: " ..
+            set.name)
+    else
+        Print("Equipment set equipped: " .. set.name)
+    end
+    if #missing > 0 then
+        Print("Missing from your bags: " ..
+            table.concat(missing, ", "))
+    end
+    RefreshEquipment()
+    RefreshModel()
+    if RefreshSets then RefreshSets() end
+end
+
+StaticPopupDialogs["CHARFOREVER_NEW_SET"] = {
+    text = "Name for the new equipment set:",
+    button1 = ACCEPT,
+    button2 = CANCEL,
+    hasEditBox = 1,
+    maxLetters = 24,
+    OnShow = function(self)
+        self.editBox:SetText("Set " .. (#GetSets() + 1))
+        self.editBox:HighlightText()
+        self.editBox:SetFocus()
+    end,
+    OnAccept = function(self)
+        CreateNewSet(self.editBox:GetText())
+    end,
+    EditBoxOnEnterPressed = function(self)
+        CreateNewSet(self:GetText())
+        self:GetParent():Hide()
+    end,
+    EditBoxOnEscapePressed = function(self)
+        self:GetParent():Hide()
+    end,
+    timeout = 0,
+    whileDead = 1,
+    hideOnEscape = 1,
+}
+
+StaticPopupDialogs["CHARFOREVER_RENAME_SET"] = {
+    text = "New name for this equipment set:",
+    button1 = ACCEPT,
+    button2 = CANCEL,
+    hasEditBox = 1,
+    maxLetters = 24,
+    OnShow = function(self)
+        local set = GetSets()[selectedSetIndex or 0]
+        self.editBox:SetText(set and set.name or "")
+        self.editBox:HighlightText()
+        self.editBox:SetFocus()
+    end,
+    OnAccept = function(self)
+        local set = GetSets()[selectedSetIndex or 0]
+        local name = string.trim(self.editBox:GetText() or "")
+        if set and name ~= "" then
+            set.name = name
+            if RefreshSets then RefreshSets() end
+        end
+    end,
+    EditBoxOnEnterPressed = function(self)
+        local set = GetSets()[selectedSetIndex or 0]
+        local name = string.trim(self:GetText() or "")
+        if set and name ~= "" then
+            set.name = name
+            if RefreshSets then RefreshSets() end
+        end
+        self:GetParent():Hide()
+    end,
+    EditBoxOnEscapePressed = function(self)
+        self:GetParent():Hide()
+    end,
+    timeout = 0,
+    whileDead = 1,
+    hideOnEscape = 1,
+}
+
+StaticPopupDialogs["CHARFOREVER_DELETE_SET"] = {
+    text = "Delete equipment set \"%s\"?",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function()
+        local sets = GetSets()
+        if selectedSetIndex and sets[selectedSetIndex] then
+            Print("Equipment set deleted: " ..
+                sets[selectedSetIndex].name)
+            table.remove(sets, selectedSetIndex)
+            selectedSetIndex = nil
+            if RefreshSets then RefreshSets() end
+        end
+    end,
+    timeout = 0,
+    whileDead = 1,
+    hideOnEscape = 1,
+}
+
 -- Window ---------------------------------------------------
 
 local function RefreshHeader()
@@ -775,6 +1321,7 @@ local function RefreshAll()
     RefreshStats()
     if currentTab == "reputation" then RefreshReputation() end
     if currentTab == "currency" then RefreshCurrency() end
+    if currentTab == "sets" and RefreshSets then RefreshSets() end
 end
 
 local function SelectTab(tab)
@@ -821,6 +1368,244 @@ local function CreateScrollPanel(parent, x, y, width, height)
         end
     end)
     return panel, scroll, child
+end
+
+-- Equipment Sets panel: title bar, set icons on top, then
+-- New Set / Equip / Save / Rename / Delete, like Forever.
+local function CreateSetButton(parent, text, x, y, width, onClick)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetWidth(width)
+    button:SetHeight(28)
+    button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    button:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button:SetBackdropColor(0.10, 0.07, 0.04, 1)
+    button:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    local label = button:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    label:SetPoint("CENTER", 0, 0)
+    label:SetTextColor(1, 0.82, 0.25)
+    label:SetText(text)
+    button.label = label
+    button:SetScript("OnClick", onClick)
+    button:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+    end)
+    button:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    end)
+    return button
+end
+
+local function GetSetIconButton(index)
+    if setIconButtons[index] then return setIconButtons[index] end
+    local button = CreateFrame("Button", nil, setsChild)
+    button:SetWidth(44)
+    button:SetHeight(62)
+    button.iconFrame = CreateFrame("Frame", nil, button)
+    button.iconFrame:SetWidth(40)
+    button.iconFrame:SetHeight(40)
+    button.iconFrame:SetPoint("TOP", button, "TOP", 0, 0)
+    button.iconFrame:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button.iconFrame:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    button.iconFrame:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+    button.icon = button.iconFrame:CreateTexture(nil, "ARTWORK")
+    button.icon:SetPoint("TOPLEFT", 2, -2)
+    button.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    button.label = button:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalSmall")
+    button.label:SetPoint("TOP", button.iconFrame, "BOTTOM", 0, -2)
+    button.label:SetWidth(44)
+    button.label:SetHeight(20)
+    button.label:SetJustifyH("CENTER")
+    button.label:SetTextColor(0.92, 0.85, 0.65)
+    button:SetScript("OnClick", function(self)
+        selectedSetIndex = self.setIndex
+        RefreshSets()
+    end)
+    button:SetScript("OnEnter", function(self)
+        local set = GetSets()[self.setIndex]
+        if not set then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(set.name, 1, 0.82, 0.25)
+        for slot = 1, 19 do
+            local link = set.items and set.items[slot]
+            if link then
+                local name = GetItemInfo(link) or
+                    string.match(link, "%[(.-)%]") or link
+                GameTooltip:AddDoubleLine(
+                    SLOT_NAMES[slot] or slot, name,
+                    0.78, 0.72, 0.58, 1, 1, 1)
+            end
+        end
+        GameTooltip:AddLine("Click to select, then Equip.",
+            0.5, 0.5, 0.5)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    setIconButtons[index] = button
+    return button
+end
+
+RefreshSets = function()
+    if not setsChild then return end
+    local sets = GetSets()
+    if selectedSetIndex and not sets[selectedSetIndex] then
+        selectedSetIndex = nil
+    end
+    if not selectedSetIndex and #sets > 0 then
+        selectedSetIndex = 1
+    end
+    for index, set in ipairs(sets) do
+        local button = GetSetIconButton(index)
+        button.setIndex = index
+        local column = (index - 1) % 5
+        local row = math.floor((index - 1) / 5)
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", setsChild, "TOPLEFT",
+            6 + column * 46, -8 - row * 66)
+        button.icon:SetTexture(set.icon or
+            "Interface\\Icons\\INV_Chest_Chain_04")
+        button.label:SetText(set.name)
+        if index == selectedSetIndex then
+            button.iconFrame:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+            button.iconFrame:SetBackdropColor(0.25, 0.19, 0.07, 1)
+            button.label:SetTextColor(1, 0.82, 0.25)
+        else
+            button.iconFrame:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+            button.iconFrame:SetBackdropColor(0.08, 0.06, 0.04, 1)
+            button.label:SetTextColor(0.92, 0.85, 0.65)
+        end
+        button:Show()
+    end
+    for index = #sets + 1, #setIconButtons do
+        setIconButtons[index]:Hide()
+    end
+    local rows = math.ceil(#sets / 5)
+    setsChild:SetHeight(math.max(240, rows * 66 + 16))
+    if setsEmptyText then
+        if #sets == 0 then setsEmptyText:Show()
+        else setsEmptyText:Hide() end
+    end
+    if selectedSetText then
+        local set = selectedSetIndex and sets[selectedSetIndex]
+        if set then
+            local count = 0
+            for slot = 1, 19 do
+                if set.items and set.items[slot] then
+                    count = count + 1
+                end
+            end
+            selectedSetText:SetText(set.name .. "  (" ..
+                count .. " items)")
+        else
+            selectedSetText:SetText("No set selected")
+        end
+    end
+end
+
+local function CreateSetsPanel(parent)
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 424, -80)
+    panel:SetWidth(264)
+    panel:SetHeight(428)
+    ApplyPanelSkin(panel)
+
+    -- Title bar across the top of the panel, like Forever.
+    local titleBar = CreateFrame("Frame", nil, panel)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+    titleBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
+    titleBar:SetHeight(34)
+    titleBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    titleBar:SetBackdropColor(0.16, 0.11, 0.06, 1)
+    titleBar:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetWidth(24)
+    titleIcon:SetHeight(24)
+    titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    titleIcon:SetTexture("Interface\\Icons\\INV_Chest_Chain_04")
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = titleBar:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    title:SetPoint("CENTER", titleBar, "CENTER", 10, 0)
+    title:SetJustifyH("CENTER")
+    title:SetTextColor(1, 0.82, 0.25)
+    title:SetText("Equipment Sets")
+
+    local scroll = CreateFrame("ScrollFrame", "CharForeverSetsScroll",
+        panel, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -46)
+    scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 148)
+    setsChild = CreateFrame("Frame", nil, scroll)
+    setsChild:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+    setsChild:SetWidth(224)
+    setsChild:SetHeight(240)
+    scroll:SetScrollChild(setsChild)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then bar:SetValue(bar:GetValue() - delta * 66) end
+    end)
+
+    setsEmptyText = panel:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    setsEmptyText:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -58)
+    setsEmptyText:SetWidth(220)
+    setsEmptyText:SetJustifyH("LEFT")
+    setsEmptyText:SetTextColor(0.78, 0.72, 0.58)
+    setsEmptyText:SetText("No equipment sets yet. Equip your " ..
+        "gear, then click New Set to save it.")
+
+    selectedSetText = panel:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    selectedSetText:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 16, 132)
+    selectedSetText:SetWidth(232)
+    selectedSetText:SetJustifyH("CENTER")
+    selectedSetText:SetTextColor(1, 0.82, 0.25)
+
+    local newButton = CreateSetButton(panel, "+  New Set",
+        16, -316, 232, function()
+            StaticPopup_Show("CHARFOREVER_NEW_SET")
+        end)
+    newButton.label:SetTextColor(0.2, 1, 0.2)
+
+    CreateSetButton(panel, "Equip", 16, -352, 112, function()
+        EquipSelectedSet()
+    end)
+    CreateSetButton(panel, "Save", 136, -352, 112, function()
+        SaveSelectedSet()
+    end)
+    CreateSetButton(panel, "Rename", 16, -388, 112, function()
+        if selectedSetIndex then
+            StaticPopup_Show("CHARFOREVER_RENAME_SET")
+        else
+            Print("Select an equipment set first.")
+        end
+    end)
+    CreateSetButton(panel, "Delete", 136, -388, 112, function()
+        local set = GetSets()[selectedSetIndex or 0]
+        if set then
+            StaticPopup_Show("CHARFOREVER_DELETE_SET", set.name)
+        else
+            Print("Select an equipment set first.")
+        end
+    end)
+    return panel
 end
 
 local MEDIA = "Interface\\AddOns\\CharForever\\media\\"
@@ -936,6 +1721,7 @@ local function CreateMainFrame()
 
     -- Left: paperdoll + model.
     local doll = CreateFrame("Frame", nil, frame)
+    dollFrame = doll
     doll:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -58)
     doll:SetWidth(400)
     doll:SetHeight(448)
@@ -970,14 +1756,21 @@ local function CreateMainFrame()
     model:EnableMouseWheel(true)
 
     for i, slot in ipairs(LEFT_SLOTS) do
-        CreateEquipButton(doll, slot, 8, -10 - (i - 1) * 46)
+        local y = -10 - (i - 1) * 46
+        CreateEquipButton(doll, slot, 8, y)
+        CreateSwapArrow(doll, slot, 48, y - 10, "left")
     end
     for i, slot in ipairs(RIGHT_SLOTS) do
-        CreateEquipButton(doll, slot, 354, -10 - (i - 1) * 46)
+        local y = -10 - (i - 1) * 46
+        CreateEquipButton(doll, slot, 354, y)
+        CreateSwapArrow(doll, slot, 338, y - 10, "right")
     end
     for i, slot in ipairs(BOTTOM_SLOTS) do
-        CreateEquipButton(doll, slot, 128 + (i - 1) * 52, -390)
+        local x = 128 + (i - 1) * 52
+        CreateEquipButton(doll, slot, x, -390)
+        CreateSwapArrow(doll, slot, x + 10, -374, "bottom")
     end
+    CreateSwapMenu()
 
     -- Centered row under the class/level line, like Forever.
     -- Five 26px buttons with 4px gaps span x 175-321 in the doll,
@@ -1005,7 +1798,9 @@ local function CreateMainFrame()
 
     -- Right: tabs + panels.
     CreateTabButton(frame, "character",
-        "Interface\\Icons\\INV_Misc_Head_Human_01", -128, "Character")
+        "Interface\\Icons\\INV_Misc_Head_Human_01", -168, "Character")
+    CreateTabButton(frame, "sets",
+        "Interface\\Icons\\INV_Chest_Chain_04", -128, "Equipment Sets")
     CreateTabButton(frame, "reputation",
         "Interface\\Icons\\INV_Misc_Note_01", -88, "Reputation")
     CreateTabButton(frame, "currency",
@@ -1025,7 +1820,9 @@ local function CreateMainFrame()
         CreateScrollPanel(frame, 424, -80, 264, 428)
     currencyChild = currencyChildFrame
     panels.currency = currencyPanel
+    panels.sets = CreateSetsPanel(frame)
 
+    frame:SetScript("OnHide", function() CloseSwapMenu() end)
     frame:SetScript("OnShow", function()
         SetPortraitTexture(frame.portrait, "player")
         RefreshModel()
@@ -1064,6 +1861,7 @@ eventFrame:RegisterEvent("PLAYER_XP_UPDATE")
 eventFrame:RegisterEvent("UPDATE_FACTION")
 eventFrame:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
 eventFrame:RegisterEvent("PLAYER_PORTRAIT_UPDATE")
+eventFrame:RegisterEvent("BAG_UPDATE")
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON then
@@ -1089,6 +1887,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
     end
     if frame and frame:IsShown() then
         if event == "PLAYER_EQUIPMENT_CHANGED" then
+            CloseSwapMenu()
             RefreshEquipment()
             RefreshModel()
         end
@@ -1110,6 +1909,8 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         ToggleCharForever("reputation")
     elseif msg == "currency" then
         ToggleCharForever("currency")
+    elseif msg == "sets" or msg == "set" then
+        ToggleCharForever("sets")
     elseif msg == "reset" then
         local db = GetDB()
         db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
@@ -1129,6 +1930,6 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         Print("Version " .. VERSION)
     else
         Print("Commands: /charforever, reputation, currency, " ..
-            "default, reset, scale <0.5-1.5>, version")
+            "sets, default, reset, scale <0.5-1.5>, version")
     end
 end

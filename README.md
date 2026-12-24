@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.0.9
+Version: 1.2.0
 
 ## Install
 
@@ -28,6 +28,12 @@ Version: 1.0.9
   arrow buttons to rotate and circular arrow to reset. The five gold
   FontAwesome buttons sit in a centered row under the class/level
   line (icons in `media/`).
+- Small gold swap arrows beside every equipment slot (right side
+  of the left column, left side of the right column, above the
+  weapons) open a dark/gold list of equippable bag items for
+  that slot, icon + quality-colored name, scrollable; click an
+  item to equip it. Works on empty slots too. Click elsewhere
+  or press Esc to close. In combat only weapon swaps are allowed.
 - Right-click an equipped item to unequip it to your backpack,
   drag items on/off slots, Shift-click to link, Ctrl-click for
   the dressing room. Equipment changes are blocked in combat
@@ -36,9 +42,19 @@ Version: 1.0.9
   movement speed, level, experience, rested, average item level,
   armor), Primary Attributes, Melee, Ranged, Spell, Defense and
   Resistances. Updates live as gear and stats change.
-- Tabs at the top right: Character, Reputation (expandable
-  faction list with standing and progress) and Currency (honor,
-  arena points, lifetime kills and token currencies).
+- Tabs at the top right: Character, Equipment Sets, Reputation
+  (expandable faction list with standing and progress) and
+  Currency (honor, arena points, lifetime kills and tokens).
+- Equipment Sets tab with an "Equipment Sets" title bar and set
+  icons on top, like Forever. **+ New Set** saves your currently
+  equipped gear under a name you type (icon from your chest/head/
+  weapon), **Equip** equips the selected set from your bags and
+  reports anything missing, **Save** overwrites the selected set
+  with what you are wearing now, plus **Rename** and **Delete**.
+  Sets are saved per character in CharForever's own
+  SavedVariables, independent of the Blizzard equipment manager.
+  Slots a set leaves empty are unequipped; in combat only the
+  weapons swap.
 - The C key, Reputation and Currency toggles open CharForever
   instead of the default windows. The original character window
   stays available with `/charforever default`.
@@ -50,6 +66,7 @@ Version: 1.0.9
 - `/charforever` — open/close
 - `/charforever reputation` — open the Reputation tab
 - `/charforever currency` — open the Currency tab
+- `/charforever sets` — open the Equipment Sets tab
 - `/charforever default` — open the original character window
 - `/charforever scale 0.5-1.5` — set window scale
 - `/charforever reset` — reset position and scale
