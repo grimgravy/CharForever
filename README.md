@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.12
+Version: 1.4.13
 
 ## Install
 
@@ -101,9 +101,23 @@ Version: 1.4.12
   movement speed, level, experience, rested, average item level,
   GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
-  Skills, Pets & Mounts, Reputation (expandable faction list with
-  standing and progress) and Currency (honor, arena points,
-  lifetime kills and tokens).
+  Skills, Pets & Mounts, Reputation and Currency (honor, arena
+  points, lifetime kills and tokens).
+- Reputation tab in the reference layout, spanning the full
+  window width under the tabs: grouped faction list on the
+  left (group headers expand/collapse with the **+**/**-** on
+  the right, each faction row shows its standing pill with
+  progress inside the current standing, selected faction
+  highlighted) and the selected faction's detail on the
+  right: name, standing, progress bar with the exact
+  numbers, description, and **At War** (only where the
+  faction allows it), **Inactive** and **Show as Experience
+  Bar** checkboxes, wired to the same client APIs as the
+  default reputation window. The selected faction is
+  remembered in SavedVariables. While this view covers the
+  paperdoll, the secure trinket/tabard use overlays fade
+  out (and lose mouse/hit rect out of combat) instead of
+  floating clickable over the faction list.
 - Skills tab listing professions, secondary skills, weapon
   skills, class skills and languages from the default Skills
   tab, grouped under expandable headers, with rank/max rank,
@@ -309,3 +323,17 @@ the list (Alt+click a list item equips it).
   pet header are unchanged. `/charforever mounts` opens the
   Mounts section directly (switching section when the tab is
   already open instead of closing it).
+
+- 1.4.13: Reputation tab redesigned like the reference
+  window: full-width view with the grouped faction list on
+  the left (expandable group headers, standing pill with
+  progress per faction, selected row highlighted) and the
+  selected faction's detail on the right (name, standing,
+  progress bar with exact numbers, description, and At War /
+  Inactive / Show as Experience Bar checkboxes using the
+  default window's faction APIs, all guarded). Selection is
+  remembered by faction name across list shifts and in
+  SavedVariables; headers that carry reputation themselves
+  are selectable too. The secure trinket/tabard overlays
+  fade/disable while the reputation view covers the
+  paperdoll, and swap/Alt popups close when entering it.

@@ -1,10 +1,10 @@
--- CharForever 1.4.12
+-- CharForever 1.4.13
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.12"
+local VERSION = "1.4.13"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -208,7 +208,13 @@ end
 -- leaves the overlays at the old spot until combat ends
 -- (they re-sync on PLAYER_REGEN_ENABLED).
 function F.SyncSecureUseButtons()
-    local open = frame and frame:IsShown()
+    -- The full-width Reputation view covers the paperdoll, so
+    -- the trinket/tabard overlays fade out (and, out of
+    -- combat, lose mouse/hit rect) while it is open instead
+    -- of floating clickable over the faction list.
+    local dollCovered = currentTab == "reputation" and
+        F.GetDB().sidePanelOpen
+    local open = frame and frame:IsShown() and not dollCovered
     local lockdown = InCombatLockdown()
     for _, button in pairs(secureUseButtons) do
         button:SetAlpha(open and 1 or 0)
@@ -2489,58 +2495,619 @@ local STANDING_NAMES = {
     "Friendly", "Honored", "Revered", "Exalted",
 }
 
+-- Fallback standing colors, used only if the client's
+-- FACTION_BAR_COLORS table is missing.
+local STANDING_COLORS = {
+    { 0.80, 0.13, 0.13 }, { 1.00, 0.25, 0.25 },
+    { 0.93, 0.40, 0.13 }, { 0.90, 0.70, 0.00 },
+    { 0.00, 0.70, 0.10 }, { 0.00, 0.60, 0.10 },
+    { 0.00, 0.50, 0.10 }, { 0.00, 0.40, 0.10 },
+}
+
+function F.StandingColor(standing)
+    local color = FACTION_BAR_COLORS and
+        FACTION_BAR_COLORS[standing]
+    if color and color.r then
+        return color.r, color.g, color.b
+    end
+    color = STANDING_COLORS[standing] or STANDING_COLORS[4]
+    return color[1], color[2], color[3]
+end
+
+function F.ReputationFraction(entry)
+    local barMin = tonumber(entry.barMin) or 0
+    local barMax = tonumber(entry.barMax) or 0
+    local barValue = tonumber(entry.barValue) or barMin
+    if barMax <= barMin then return 0, 0, 0 end
+    local current = barValue - barMin
+    local total = barMax - barMin
+    if current < 0 then current = 0 end
+    if current > total then current = total end
+    return current / total, current, total
+end
+
+function F.GetReputationRow(index)
+    if repRows[index] then return repRows[index] end
+    local row = CreateFrame("Button", nil, repChild)
+    row:SetWidth(368)
+    row:SetHeight(32)
+    row:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    row.label = row:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    row.label:SetPoint("LEFT", row, "LEFT", 18, 0)
+    row.label:SetWidth(190)
+    row.label:SetHeight(18)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+
+    -- Standing pill on the right of the row, like the
+    -- reference window: dark track, colored fill for the
+    -- progress inside the current standing, standing name
+    -- centered over it.
+    row.pill = CreateFrame("Frame", nil, row)
+    row.pill:SetWidth(150)
+    row.pill:SetHeight(20)
+    row.pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    row.pill:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    row.pill:SetBackdropColor(0.02, 0.02, 0.02, 1)
+    row.pill:SetBackdropBorderColor(0.45, 0.42, 0.36, 1)
+    row.pillFill = row.pill:CreateTexture(nil, "ARTWORK")
+    row.pillFill:SetPoint("TOPLEFT", row.pill, "TOPLEFT", 2, -2)
+    row.pillFill:SetHeight(16)
+    row.pillFill:SetWidth(1)
+    row.pillFill:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    row.pillText = row.pill:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    row.pillText:SetPoint("CENTER", row.pill, "CENTER", 0, 0)
+    row.pillText:SetJustifyH("CENTER")
+    row.pillText:SetShadowColor(0, 0, 0, 1)
+    row.pillText:SetShadowOffset(1, -1)
+
+    -- Expand/collapse control for group headers, at the far
+    -- right like the reference window.
+    row.plus = CreateFrame("Button", nil, row)
+    row.plus:SetWidth(24)
+    row.plus:SetHeight(24)
+    row.plus:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    row.plusText = row.plus:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    row.plusText:SetPoint("CENTER", row.plus, "CENTER", 0, 1)
+    row.plusText:SetTextColor(1, 0.82, 0.25)
+    row.plus:SetScript("OnClick", function(self)
+        local owner = self:GetParent()
+        if owner.factionIndex then
+            F.ToggleFactionHeader(owner.factionIndex,
+                owner.isCollapsed)
+        end
+    end)
+
+    row:SetScript("OnEnter", function(self)
+        if not self.isSelected and not self.isHeader then
+            self:SetBackdropColor(0.14, 0.11, 0.07, 0.95)
+        end
+        if self.tooltipText then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.tooltipText, 1, 0.82, 0.25)
+            GameTooltip:Show()
+        end
+    end)
+    row:SetScript("OnLeave", function(self)
+        if self.baseColor then
+            self:SetBackdropColor(self.baseColor[1],
+                self.baseColor[2], self.baseColor[3],
+                self.baseColor[4])
+        end
+        if GameTooltip:GetOwner() == self then
+            GameTooltip:Hide()
+        end
+    end)
+    repRows[index] = row
+    return row
+end
+
+function F.ToggleFactionHeader(index, collapsed)
+    if collapsed then
+        if type(ExpandFactionHeader) == "function" then
+            pcall(ExpandFactionHeader, index)
+        end
+    elseif type(CollapseFactionHeader) == "function" then
+        pcall(CollapseFactionHeader, index)
+    end
+    F.RefreshReputation()
+end
+
+function F.SelectFaction(entry)
+    if not entry then return end
+    F.selectedFactionIndex = entry.index
+    F.selectedFactionName = entry.name
+    F.GetDB().reputationFaction = entry.name
+    if type(SetSelectedFaction) == "function" then
+        pcall(SetSelectedFaction, entry.index)
+    end
+    F.RefreshReputation()
+end
+
+function F.SetReputationCheck(check, checked, enabled)
+    if not check then return end
+    check.checked = checked and true or false
+    check.enabled = enabled and true or false
+    check.mark:SetText(checked and "x" or "")
+    check:EnableMouse(enabled and true or false)
+    check:SetAlpha(enabled and 1 or 0.45)
+    check.label:SetTextColor(
+        enabled and 0.92 or 0.45,
+        enabled and 0.85 or 0.42,
+        enabled and 0.65 or 0.36)
+end
+
+function F.UpdateReputationDetail(entry)
+    local detail = F.repDetail
+    if not detail then return end
+    F.repDetailEntry = entry
+    if not entry then
+        detail.name:SetText("Reputation")
+        detail.standing:SetText("")
+        detail.barFill:Hide()
+        detail.barText:SetText("")
+        detail.description:SetText(
+            "Select a faction on the left.")
+        F.SetReputationCheck(detail.atWar, false, false)
+        F.SetReputationCheck(detail.inactive, false, false)
+        F.SetReputationCheck(detail.watched, false, false)
+        return
+    end
+
+    detail.name:SetText(entry.name or "")
+    detail.standing:SetText(
+        STANDING_NAMES[entry.standing] or "")
+    local fraction, current, total = F.ReputationFraction(entry)
+    if fraction > 0 then
+        detail.barFill:SetWidth(math.max(1, 212 * fraction))
+        detail.barFill:SetVertexColor(
+            F.StandingColor(entry.standing))
+        detail.barFill:Show()
+    else
+        detail.barFill:Hide()
+    end
+    if total > 0 then
+        detail.barText:SetText(F.FormatNum(current) .. " / " ..
+            F.FormatNum(total))
+    else
+        detail.barText:SetText("")
+    end
+    local description = entry.description
+    if not description or description == "" then
+        description = "No description available."
+    end
+    detail.description:SetText(description)
+
+    F.SetReputationCheck(detail.atWar, entry.atWarWith,
+        entry.canToggleAtWar)
+    local inactive = false
+    if type(IsFactionInactive) == "function" then
+        local ok, value = pcall(IsFactionInactive, entry.index)
+        inactive = ok and value and true or false
+    end
+    F.SetReputationCheck(detail.inactive, inactive, true)
+    F.SetReputationCheck(detail.watched, entry.isWatched, true)
+end
+
 function F.RefreshReputation()
-    if not repChild then return end
-    local y, index = -12, 0
-    for i = 1, GetNumFactions() do
-        local name, _, standing, barMin, barMax, barValue,
-            _, _, isHeader, isCollapsed = GetFactionInfo(i)
-        if name then
-            index = index + 1
-            local row = F.GetListRow(repRows, repChild, index)
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", repChild, "TOPLEFT", 6, y)
-            row.tooltipText = nil
-            if isHeader then
-                row:SetHeight(22)
-                row.label:SetWidth(196)
-                row.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
-                row.label:SetText((isCollapsed and "+ " or "- ") .. name)
-                row.label:SetTextColor(1, 0.82, 0.25)
-                row.detail:SetText("")
-                row.value:SetText("")
-                y = y - 23
-                local factionIndex, collapsed = i, isCollapsed
-                row:SetScript("OnClick", function()
-                    if collapsed then
-                        ExpandFactionHeader(factionIndex)
-                    else
-                        CollapseFactionHeader(factionIndex)
-                    end
-                    F.RefreshReputation()
-                end)
-            else
-                row:SetHeight(36)
-                row.label:SetWidth(196)
-                row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
-                row.label:SetText(name)
-                row.label:SetTextColor(0.92, 0.85, 0.65)
-                local standingName = STANDING_NAMES[standing] or ""
-                if barMax and barMax > barMin then
-                    row.detail:SetText(standingName .. "  " ..
-                        F.FormatNum(barValue - barMin) .. " / " .. F.FormatNum(barMax - barMin))
-                else
-                    row.detail:SetText(standingName)
-                end
-                row.value:SetText("")
-                row:SetScript("OnClick", nil)
-                y = y - 37
-            end
-            row:Show()
+    if not repChild or not F.repDetail then return end
+    if type(GetNumFactions) ~= "function" or
+        type(GetFactionInfo) ~= "function" then
+        F.UpdateReputationDetail(nil)
+        return
+    end
+
+    local entries = {}
+    local okCount, count = pcall(GetNumFactions)
+    count = okCount and tonumber(count) or 0
+    for i = 1, count or 0 do
+        local ok, name, description, standing, barMin, barMax,
+            barValue, atWarWith, canToggleAtWar, isHeader,
+            isCollapsed, hasRep, isWatched, isChild =
+            pcall(GetFactionInfo, i)
+        if ok and name then
+            entries[#entries + 1] = {
+                index = i,
+                name = name,
+                description = description,
+                standing = tonumber(standing) or 4,
+                barMin = barMin,
+                barMax = barMax,
+                barValue = barValue,
+                atWarWith = atWarWith and true or false,
+                canToggleAtWar = canToggleAtWar and true or false,
+                isHeader = isHeader and true or false,
+                isCollapsed = isCollapsed and true or false,
+                hasRep = hasRep and true or false,
+                isWatched = isWatched and true or false,
+                isChild = isChild and true or false,
+            }
         end
     end
-    for i = index + 1, #repRows do repRows[i]:Hide() end
-    repChild:SetHeight(math.max(420, -y + 10))
+
+    -- Selection survives list shifts (collapse, inactive):
+    -- resolve by name among the visible rows, else fall back
+    -- to the first selectable faction.
+    local function Selectable(entry)
+        return not entry.isHeader or entry.hasRep
+    end
+    local wantedName = F.selectedFactionName or
+        F.GetDB().reputationFaction
+    local selected
+    for _, entry in ipairs(entries) do
+        if Selectable(entry) and
+            entry.index == F.selectedFactionIndex and
+            entry.name == wantedName then
+            selected = entry
+            break
+        end
+    end
+    if not selected and wantedName then
+        for _, entry in ipairs(entries) do
+            if Selectable(entry) and entry.name == wantedName then
+                selected = entry
+                break
+            end
+        end
+    end
+    if not selected then
+        for _, entry in ipairs(entries) do
+            if Selectable(entry) then
+                selected = entry
+                break
+            end
+        end
+    end
+    if selected then
+        F.selectedFactionIndex = selected.index
+        F.selectedFactionName = selected.name
+        F.GetDB().reputationFaction = selected.name
+    end
+
+    local y = -6
+    for position, entry in ipairs(entries) do
+        local row = F.GetReputationRow(position)
+        local isSelected = selected and
+            entry.index == selected.index
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", repChild, "TOPLEFT", 3, y)
+        row.factionIndex = entry.index
+        row.isCollapsed = entry.isCollapsed
+        row.isHeader = entry.isHeader
+        row.isSelected = isSelected and true or false
+
+        local indent = entry.isChild and 12 or 0
+        row.label:ClearAllPoints()
+        row.label:SetPoint("LEFT", row, "LEFT",
+            (entry.isHeader and 10 or 18) + indent, 0)
+        row.label:SetText(entry.name)
+        if entry.isHeader then
+            row:SetHeight(26)
+            row.label:SetTextColor(1, 0.82, 0.25)
+            row.baseColor = { 0.16, 0.11, 0.06, 1 }
+            row:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+            row.plusText:SetText(entry.isCollapsed and "+" or "-")
+            row.plus:Show()
+            y = y - 27
+        else
+            row:SetHeight(32)
+            row.label:SetTextColor(0.92, 0.85, 0.65)
+            if isSelected then
+                row.baseColor = { 0.30, 0.30, 0.30, 1 }
+                row:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+                row.label:SetTextColor(1, 1, 1)
+            else
+                row.baseColor = { 0.04, 0.035, 0.025, 0.65 }
+                row:SetBackdropBorderColor(0.20, 0.16, 0.10, 0.6)
+            end
+            row.plus:Hide()
+            y = y - 33
+        end
+        if entry.isHeader and isSelected then
+            row.baseColor = { 0.30, 0.30, 0.30, 1 }
+            row:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+        end
+        row:SetBackdropColor(row.baseColor[1], row.baseColor[2],
+            row.baseColor[3], row.baseColor[4])
+
+        if Selectable(entry) then
+            local fraction, current, total =
+                F.ReputationFraction(entry)
+            row.label:SetWidth(entry.isHeader and 170 or 190)
+            row.pill:ClearAllPoints()
+            row.pill:SetPoint("RIGHT", row, "RIGHT",
+                entry.isHeader and -32 or -8, 0)
+            row.pillText:SetText(
+                STANDING_NAMES[entry.standing] or "")
+            if fraction > 0 then
+                row.pillFill:SetWidth(
+                    math.max(1, 146 * fraction))
+                row.pillFill:SetVertexColor(
+                    F.StandingColor(entry.standing))
+                row.pillFill:Show()
+            else
+                row.pillFill:Hide()
+            end
+            row.pill:Show()
+            row.tooltipText = entry.name .. " - " ..
+                (STANDING_NAMES[entry.standing] or "") ..
+                (total > 0 and ("  " .. F.FormatNum(current) ..
+                    " / " .. F.FormatNum(total)) or "")
+        else
+            row.label:SetWidth(320)
+            row.pill:Hide()
+            row.tooltipText = nil
+        end
+
+        local clicked = entry
+        row:SetScript("OnClick", function()
+            if clicked.isHeader and not clicked.hasRep then
+                F.ToggleFactionHeader(clicked.index,
+                    clicked.isCollapsed)
+            else
+                F.SelectFaction(clicked)
+            end
+        end)
+        row:Show()
+    end
+    for i = #entries + 1, #repRows do repRows[i]:Hide() end
+    repChild:SetHeight(math.max(362, -y + 8))
+    F.UpdateReputationDetail(selected)
+end
+
+-- Reputation tab, laid out like the reference window: the
+-- grouped faction list on the left (group headers with +/-
+-- on the right, standing pill per faction) and the selected
+-- faction's detail on the right (name, standing, progress
+-- bar, description, At War / Inactive / Show as Experience
+-- Bar checkboxes). It spans the full window width under the
+-- tabs, covering the paperdoll, so SyncSecureUseButtons
+-- fades/disables the trinket/tabard overlays while it is
+-- open. English UI text.
+function F.CreateReputationPanel(parent)
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -88)
+    panel:SetWidth(676)
+    panel:SetHeight(420)
+    F.ApplyPanelSkin(panel)
+    -- Mouse enabled so clicks cannot fall through to the
+    -- paperdoll/model underneath; dragging the panel (or its
+    -- title bar) still moves the window.
+    panel:EnableMouse(true)
+    panel:RegisterForDrag("LeftButton")
+    panel:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    panel:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
+
+    local titleBar = CreateFrame("Frame", nil, panel)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+    titleBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
+    titleBar:SetHeight(34)
+    titleBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    titleBar:SetBackdropColor(0.16, 0.11, 0.06, 1)
+    titleBar:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
+    local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetWidth(24)
+    titleIcon:SetHeight(24)
+    titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    titleIcon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = titleBar:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    title:SetPoint("CENTER", titleBar, "CENTER", 0, 0)
+    title:SetJustifyH("CENTER")
+    title:SetTextColor(1, 0.82, 0.25)
+    title:SetText("Reputation")
+
+    -- Left: grouped faction list.
+    local listFrame = CreateFrame("Frame", nil, panel)
+    listFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -46)
+    listFrame:SetWidth(408)
+    listFrame:SetHeight(368)
+    F.ApplyPanelSkin(listFrame)
+    listFrame:EnableMouse(true)
+    local scroll = CreateFrame("ScrollFrame",
+        "CharForeverReputationScroll", listFrame,
+        "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 6, -6)
+    scroll:SetPoint("BOTTOMRIGHT", listFrame, "BOTTOMRIGHT",
+        -28, 6)
+    repChild = CreateFrame("Frame", nil, scroll)
+    repChild:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+    repChild:SetWidth(374)
+    repChild:SetHeight(362)
+    scroll:SetScrollChild(repChild)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then bar:SetValue(bar:GetValue() - delta * 64) end
+    end)
+    F.reputationScroll = scroll
+
+    -- Right: selected faction detail.
+    local detailFrame = CreateFrame("Frame", nil, panel)
+    detailFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 422, -46)
+    detailFrame:SetWidth(248)
+    detailFrame:SetHeight(368)
+    F.ApplyPanelSkin(detailFrame)
+    detailFrame:EnableMouse(true)
+
+    local detail = {}
+    detail.name = detailFrame:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    detail.name:SetPoint("TOPLEFT", detailFrame, "TOPLEFT",
+        16, -14)
+    detail.name:SetWidth(216)
+    detail.name:SetHeight(42)
+    detail.name:SetJustifyH("CENTER")
+    detail.name:SetJustifyV("TOP")
+    detail.name:SetTextColor(1, 1, 1)
+
+    detail.standing = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    detail.standing:SetPoint("TOP", detailFrame, "TOP", 0, -58)
+    detail.standing:SetWidth(216)
+    detail.standing:SetJustifyH("CENTER")
+    detail.standing:SetTextColor(0.92, 0.85, 0.65)
+
+    detail.barFrame = CreateFrame("Frame", nil, detailFrame)
+    detail.barFrame:SetPoint("TOPLEFT", detailFrame, "TOPLEFT",
+        16, -84)
+    detail.barFrame:SetWidth(216)
+    detail.barFrame:SetHeight(20)
+    detail.barFrame:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    detail.barFrame:SetBackdropColor(0.02, 0.02, 0.02, 1)
+    detail.barFrame:SetBackdropBorderColor(0.45, 0.42, 0.36, 1)
+    detail.barFill = detail.barFrame:CreateTexture(nil, "ARTWORK")
+    detail.barFill:SetPoint("TOPLEFT", detail.barFrame,
+        "TOPLEFT", 2, -2)
+    detail.barFill:SetHeight(16)
+    detail.barFill:SetWidth(1)
+    detail.barFill:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    detail.barText = detail.barFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontHighlightSmall")
+    detail.barText:SetPoint("CENTER", detail.barFrame, "CENTER",
+        0, 0)
+    detail.barText:SetJustifyH("CENTER")
+    detail.barText:SetShadowColor(0, 0, 0, 1)
+    detail.barText:SetShadowOffset(1, -1)
+
+    detail.description = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormalSmall")
+    detail.description:SetPoint("TOPLEFT", detailFrame,
+        "TOPLEFT", 16, -116)
+    detail.description:SetWidth(216)
+    detail.description:SetHeight(140)
+    detail.description:SetJustifyH("LEFT")
+    detail.description:SetJustifyV("TOP")
+    detail.description:SetTextColor(0.92, 0.85, 0.65)
+
+    local function CreateCheck(y, text, onClick)
+        local check = CreateFrame("Button", nil, detailFrame)
+        check:SetWidth(216)
+        check:SetHeight(28)
+        check:SetPoint("TOPLEFT", detailFrame, "TOPLEFT", 16, y)
+        local box = CreateFrame("Frame", nil, check)
+        box:SetWidth(18)
+        box:SetHeight(18)
+        box:SetPoint("LEFT", check, "LEFT", 0, 0)
+        box:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 10,
+            insets = { left = 2, right = 2, top = 2, bottom = 2 },
+        })
+        box:SetBackdropColor(0.08, 0.06, 0.04, 1)
+        box:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        check.mark = box:CreateFontString(nil, "OVERLAY",
+            "GameFontNormal")
+        check.mark:SetPoint("CENTER", box, "CENTER", 0, 0)
+        check.mark:SetTextColor(1, 0.82, 0.25)
+        check.label = check:CreateFontString(nil, "OVERLAY",
+            "GameFontNormal")
+        check.label:SetPoint("LEFT", check, "LEFT", 26, 0)
+        check.label:SetWidth(190)
+        check.label:SetHeight(28)
+        check.label:SetJustifyH("LEFT")
+        check.label:SetJustifyV("MIDDLE")
+        check.label:SetText(text)
+        check:SetScript("OnClick", onClick)
+        return check
+    end
+
+    detail.atWar = CreateCheck(-272, "At War", function(self)
+        local entry = F.repDetailEntry
+        if not entry or not self.enabled then return end
+        if type(FactionToggleAtWar) == "function" then
+            pcall(FactionToggleAtWar, entry.index)
+        end
+        F.RefreshReputation()
+    end)
+    detail.inactive = CreateCheck(-300, "Inactive", function(self)
+        local entry = F.repDetailEntry
+        if not entry or not self.enabled then return end
+        if self.checked then
+            if type(SetFactionActive) == "function" then
+                pcall(SetFactionActive, entry.index)
+            end
+        elseif type(SetFactionInactive) == "function" then
+            pcall(SetFactionInactive, entry.index)
+        end
+        F.RefreshReputation()
+    end)
+    detail.watched = CreateCheck(-328,
+        "Show as Experience Bar", function(self)
+            local entry = F.repDetailEntry
+            if not entry or not self.enabled then return end
+            if type(SetWatchedFactionIndex) == "function" then
+                pcall(SetWatchedFactionIndex,
+                    self.checked and 0 or entry.index)
+            end
+            F.RefreshReputation()
+        end)
+
+    -- Dragging empty list/detail space moves the window too,
+    -- like dragging the panel itself.
+    for _, area in ipairs({ listFrame, detailFrame }) do
+        area:RegisterForDrag("LeftButton")
+        area:SetScript("OnDragStart", function()
+            if frame then frame:StartMoving() end
+        end)
+        area:SetScript("OnDragStop", function()
+            if frame then
+                frame:StopMovingOrSizing()
+                F.SavePosition()
+                F.SyncSecureUseButtons()
+            end
+        end)
+    end
+
+    F.repDetail = detail
+    return panel
 end
 
 function F.RefreshCurrency()
@@ -3314,6 +3881,10 @@ function F.SelectTab(tab, keepSidePanel)
         if F.ApplySidePanel then
             F.ApplySidePanel(true)
         end
+    end
+    if tab == "reputation" then
+        if F.CloseSwapMenu then F.CloseSwapMenu() end
+        if F.HideAltBagButton then F.HideAltBagButton(true) end
     end
     for key, panel in pairs(panels) do
         if key == tab and F.GetDB().sidePanelOpen then
@@ -5668,10 +6239,7 @@ function F.CreateMainFrame()
         F.CreateScrollPanel(frame, 424, -80, 264, 428)
     panels.character = statsPanel
 
-    local repPanel, _, repChildFrame =
-        F.CreateScrollPanel(frame, 424, -80, 264, 428)
-    repChild = repChildFrame
-    panels.reputation = repPanel
+    panels.reputation = F.CreateReputationPanel(frame)
 
     local currencyPanel, _, currencyChildFrame =
         F.CreateScrollPanel(frame, 424, -80, 264, 428)
