@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.19
+Version: 1.3.20
 
 ## Install
 
@@ -50,7 +50,7 @@ Version: 1.3.19
   all the swap arrows and shows a comparison tooltip (the item
   on your cursor, or the best alternative for that slot from
   your bags) with the stat change versus the equipped item,
-  plus a small **bag icon** between the slot and the tooltip
+  plus a prominent **bag icon** between the slot and the tooltip
   (green arrow, like the default sheet): hover it for
   "Place In Bags" and click it to unequip that item straight
   into your bags.

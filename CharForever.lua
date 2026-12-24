@@ -1,9 +1,9 @@
--- CharForever 1.3.19
+-- CharForever 1.3.20
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.19"
+local VERSION = "1.3.20"
 local ADDON = "CharForever"
 
 local frame
@@ -754,15 +754,16 @@ local function CreateShiftBagButton()
     if shiftBagButton then return shiftBagButton end
     local button = CreateFrame("Button", "CharForeverPlaceInBags",
         UIParent)
-    button:SetWidth(36)
-    button:SetHeight(36)
+    button:SetWidth(44)
+    button:SetHeight(44)
     button:SetFrameStrata("TOOLTIP")
+    button:SetFrameLevel(500)
     button:SetToplevel(true)
     button:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = 10,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
     button:SetBackdropColor(0.08, 0.06, 0.04, 1)
     button:SetBackdropBorderColor(1, 0.82, 0.25, 1)
@@ -774,8 +775,8 @@ local function CreateShiftBagButton()
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     -- Green down arrow over the bag, like the photos.
     local arrow = button:CreateTexture(nil, "OVERLAY")
-    arrow:SetWidth(16)
-    arrow:SetHeight(16)
+    arrow:SetWidth(20)
+    arrow:SetHeight(20)
     arrow:SetPoint("TOP", 0, -1)
     arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
     arrow:SetVertexColor(0.2, 1, 0.2)
@@ -830,6 +831,7 @@ local function ShowShiftBagButton(owner)
     button:ClearAllPoints()
     button:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
     button:Show()
+    button:Raise()
 end
 
 local function CreateEquipButton(parent, slot, x, y)
@@ -944,7 +946,7 @@ local function CreateEquipButton(parent, slot, x, y)
             -- default sheet; comparison stays to its right.
             GameTooltip:SetOwner(self, "ANCHOR_NONE")
             GameTooltip:ClearAllPoints()
-            GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", 44, 0)
+            GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", 52, 0)
         else
             HideShiftBagButton(false)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
