@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.2
+Version: 1.3.3
 
 ## Install
 
@@ -37,10 +37,12 @@ Version: 1.3.2
   **Alt+click** an equipped item opens the same swap list, and
   holding **Alt** while hovering an equipped item highlights
   all the swap arrows.
-- Right-click an equipped item to unequip it to your backpack,
-  drag items on/off slots, Shift-click to link, Ctrl-click for
-  the dressing room. Equipment changes are blocked in combat
-  with a chat message.
+- Right-clicking an equipped item does nothing, so gear never
+  drops into your bags by accident. Unequip by dragging the
+  item to your bags, or swap it with the slot arrows /
+  Alt+click. Drag items on/off slots, Shift-click to link,
+  Ctrl-click for the dressing room. Equipment changes are
+  blocked in combat with a chat message.
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
   armor), Primary Attributes, Melee, Ranged, Spell, Defense and

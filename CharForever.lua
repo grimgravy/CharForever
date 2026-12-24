@@ -1,9 +1,9 @@
--- CharForever 1.3.2
+-- CharForever 1.3.3
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.2"
+local VERSION = "1.3.3"
 local ADDON = "CharForever"
 
 local frame
@@ -238,6 +238,11 @@ local function RefreshEquipment()
 end
 
 local function EquipClick(button, mouseButton)
+    -- Right-click does nothing: unequip only by dragging the
+    -- item to your bags, or swap with the arrows / Alt+click.
+    if mouseButton == "RightButton" then
+        return
+    end
     local slot = button.slot
     if IsShiftKeyDown() and mouseButton == "LeftButton" then
         local link = GetInventoryItemLink("player", slot)
@@ -255,15 +260,6 @@ local function EquipClick(button, mouseButton)
     end
     if InCombatLockdown() then
         Print("You cannot change equipment in combat.")
-        return
-    end
-    if mouseButton == "RightButton" then
-        if GetInventoryItemTexture("player", slot) then
-            PickupInventoryItem(slot)
-            if CursorHasItem() then
-                PutItemInBackpack()
-            end
-        end
         return
     end
     if CursorHasItem() then
@@ -584,7 +580,7 @@ local function CreateEquipButton(parent, slot, x, y)
     })
     button:SetBackdropColor(0.08, 0.06, 0.04, 1)
     button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
-    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:RegisterForClicks("LeftButtonUp")
     button:RegisterForDrag("LeftButton")
 
     button.empty = button:CreateTexture(nil, "BACKGROUND")
@@ -645,6 +641,8 @@ local function CreateEquipButton(parent, slot, x, y)
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
                 "Alt+click to swap this item", 0.5, 0.5, 0.5)
+            GameTooltip:AddLine(
+                "Drag to your bags to unequip", 0.5, 0.5, 0.5)
         else
             GameTooltip:SetText(SLOT_NAMES[self.slot] or "Empty")
             GameTooltip:AddLine(
