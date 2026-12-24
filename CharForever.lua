@@ -1,9 +1,9 @@
--- CharForever 1.3.5
+-- CharForever 1.3.6
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.5"
+local VERSION = "1.3.6"
 local ADDON = "CharForever"
 
 local frame
@@ -41,6 +41,9 @@ local RefreshTitles
 local ShowSetIconPicker
 local titlesChild, titlesEmptyText, currentTitleText
 local titleRows = {}
+local expandButton, expandText
+local ApplySidePanel
+local pendingSidePanelOpen
 
 local function Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd140CharForever:|r " .. msg)
@@ -57,6 +60,7 @@ local function GetDB()
     if db.useEquipmentManager == nil then
         db.useEquipmentManager = false
     end
+    if db.sidePanelOpen == nil then db.sidePanelOpen = true end
     return db
 end
 
@@ -1757,11 +1761,24 @@ local function RefreshAll()
     end
 end
 
-local function SelectTab(tab)
+local function SelectTab(tab, keepSidePanel)
     currentTab = tab
     GetDB().tab = tab
+    if not keepSidePanel and not GetDB().sidePanelOpen then
+        -- Explicitly opening a tab expands the side panel;
+        -- in combat the resize is queued (secure children).
+        if InCombatLockdown() then
+            pendingSidePanelOpen = true
+        elseif ApplySidePanel then
+            ApplySidePanel(true)
+        end
+    end
     for key, panel in pairs(panels) do
-        if key == tab then panel:Show() else panel:Hide() end
+        if key == tab and GetDB().sidePanelOpen then
+            panel:Show()
+        else
+            panel:Hide()
+        end
     end
     for key, button in pairs(tabButtons) do
         if key == tab then
@@ -1773,6 +1790,64 @@ local function SelectTab(tab)
         end
     end
     RefreshAll()
+end
+
+-- Expand/collapse arrow at the top right, under the close
+-- button, like Forever: ">" when the side panel (tabs +
+-- stats/sets/titles/reputation/currency) is closed and the
+-- window is narrow, "<" when it is open and the window is
+-- wide. State is remembered in SavedVariables.
+ApplySidePanel = function(open)
+    if not frame then return end
+    GetDB().sidePanelOpen = open
+    frame:SetWidth(open and 700 or 424)
+    for _, button in pairs(tabButtons) do
+        if open then button:Show() else button:Hide() end
+    end
+    for key, panel in pairs(panels) do
+        if open and key == currentTab then
+            panel:Show()
+        else
+            panel:Hide()
+        end
+    end
+    if titleText and classText then
+        titleText:ClearAllPoints()
+        titleText:SetPoint("TOP", frame, "TOP",
+            open and -90 or 0, -12)
+        classText:ClearAllPoints()
+        classText:SetPoint("TOP", frame, "TOP",
+            open and -90 or 0, -34)
+    end
+    if expandText then
+        expandText:SetText(open and "<" or ">")
+    end
+end
+
+local function ToggleSidePanel()
+    local target
+    if pendingSidePanelOpen ~= nil then
+        target = not pendingSidePanelOpen
+    else
+        target = not GetDB().sidePanelOpen
+    end
+    if InCombatLockdown() then
+        -- Resizing a window with secure trinket buttons is
+        -- protected in combat, so queue it like open/close.
+        if target == GetDB().sidePanelOpen then
+            pendingSidePanelOpen = nil
+            Print("CharForever side panel will stay " ..
+                (target and "open." or "closed."))
+        else
+            pendingSidePanelOpen = target
+            Print("CharForever side panel will " ..
+                (target and "expand" or "collapse") ..
+                " when combat ends.")
+        end
+        return
+    end
+    pendingSidePanelOpen = nil
+    ApplySidePanel(target)
 end
 
 local scrollCounter = 0
@@ -3038,6 +3113,37 @@ local function CreateMainFrame()
 
     CreateCloseButton(frame, HideCharForever)
 
+    -- Expand/collapse arrow under the close button.
+    expandButton = CreateFrame("Button", nil, frame)
+    expandButton:SetWidth(24)
+    expandButton:SetHeight(24)
+    expandButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -34)
+    expandButton:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    expandButton:SetBackdropColor(0.09, 0.06, 0.04, 1)
+    expandButton:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    expandText = expandButton:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    expandText:SetPoint("CENTER", 0, 0)
+    expandText:SetTextColor(1, 0.82, 0.25)
+    expandText:SetText(GetDB().sidePanelOpen and "<" or ">")
+    expandButton:SetScript("OnClick", ToggleSidePanel)
+    expandButton:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(GetDB().sidePanelOpen and
+            "Collapse panel" or "Expand panel")
+        GameTooltip:Show()
+    end)
+    expandButton:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        GameTooltip:Hide()
+    end)
+
     -- Left: paperdoll + model.
     local doll = CreateFrame("Frame", nil, frame)
     dollFrame = doll
@@ -3117,15 +3223,15 @@ local function CreateMainFrame()
 
     -- Right: tabs + panels.
     CreateTabButton(frame, "character",
-        "Interface\\Icons\\INV_Misc_Head_Human_01", -208, "Character")
+        "Interface\\Icons\\INV_Misc_Head_Human_01", -240, "Character")
     CreateTabButton(frame, "sets",
-        "Interface\\Icons\\INV_Chest_Chain_04", -168, "Equipment Sets")
+        "Interface\\Icons\\INV_Chest_Chain_04", -200, "Equipment Sets")
     CreateTabButton(frame, "titles",
-        "Interface\\Icons\\INV_Misc_Book_09", -128, "Titles")
+        "Interface\\Icons\\INV_Misc_Book_09", -160, "Titles")
     CreateTabButton(frame, "reputation",
-        "Interface\\Icons\\INV_Misc_Note_01", -88, "Reputation")
+        "Interface\\Icons\\INV_Misc_Note_01", -120, "Reputation")
     CreateTabButton(frame, "currency",
-        "Interface\\Icons\\INV_Misc_Coin_01", -48, "Currency")
+        "Interface\\Icons\\INV_Misc_Coin_01", -80, "Currency")
 
     local statsPanel
     statsPanel, statsScroll, statsChild =
@@ -3143,6 +3249,7 @@ local function CreateMainFrame()
     panels.currency = currencyPanel
     panels.sets = CreateSetsPanel(frame)
     panels.titles = CreateTitlesPanel(frame)
+    ApplySidePanel(GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
         pendingHide = false
@@ -3151,7 +3258,7 @@ local function CreateMainFrame()
     frame:SetScript("OnShow", function()
         SetPortraitTexture(frame.portrait, "player")
         RefreshModel()
-        SelectTab(GetDB().tab or "character")
+        SelectTab(GetDB().tab or "character", true)
     end)
 end
 
@@ -3221,6 +3328,11 @@ pcall(eventFrame.RegisterEvent, eventFrame,
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "PLAYER_REGEN_ENABLED" then
+        if pendingSidePanelOpen ~= nil and frame then
+            local open = pendingSidePanelOpen
+            pendingSidePanelOpen = nil
+            ApplySidePanel(open)
+        end
         if pendingHide then
             HideCharForever()
         elseif pendingShowTab ~= nil then
@@ -3302,8 +3414,11 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         local db = GetDB()
         db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
         db.scale = 1
+        db.sidePanelOpen = true
+        pendingSidePanelOpen = nil
         if frame and not InCombatLockdown() then
             RestorePosition()
+            ApplySidePanel(true)
         end
         Print("Position and scale reset.")
     elseif string.sub(msg, 1, 5) == "scale" then

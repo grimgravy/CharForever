@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.5
+Version: 1.3.6
 
 ## Install
 
@@ -89,6 +89,14 @@ Version: 1.3.5
 - The C key, Reputation and Currency toggles open CharForever
   instead of the default windows. The original character window
   stays available with `/charforever default`.
+- Expand/collapse arrow (**>** / **<**) at the top right,
+  under the close button, like Forever: **>** expands the
+  side panel (tabs plus stats/sets/titles/reputation/currency)
+  and widens the window, **<** collapses it to just the
+  paperdoll and model. The open/closed state is remembered
+  in SavedVariables (open by default); opening a tab with a
+  slash command expands it again. In combat the resize is
+  queued until combat ends, like opening/closing.
 - Draggable window, position and scale saved per account,
   Esc closes it.
 
