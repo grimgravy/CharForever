@@ -1,9 +1,9 @@
--- CharForever 1.3.27
+-- CharForever 1.3.28
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.27"
+local VERSION = "1.3.28"
 local ADDON = "CharForever"
 
 local frame
@@ -1762,11 +1762,18 @@ local function BuildStats()
         "Interface\\Icons\\Spell_Arcane_Blast",
     }
     for school = 1, 6 do
-        local _, effective = Call(UnitResistance, "player", school)
+        -- UnitResistance returns base, effective, posBuff,
+        -- negBuff, like UnitStat: color the value green
+        -- when buffs boost it (e.g. 75 from Mark of the
+        -- Wild), red when reduced, white otherwise, the
+        -- same Blizzard coloring as Base Stats/Armor.
+        local base, effective, posBuff, negBuff =
+            Call(UnitResistance, "player", school)
         Row(resist, resistNames[school], Num(effective),
             string.format("Reduces %s damage taken. %d resistance",
                 resistNames[school], effective or 0),
-            nil, resistIcons[school])
+            BonusColor(base, effective, posBuff, negBuff),
+            resistIcons[school])
     end
     return sections
 end
