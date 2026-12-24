@@ -1,9 +1,9 @@
--- CharForever 1.3.8
+-- CharForever 1.3.9
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.8"
+local VERSION = "1.3.9"
 local ADDON = "CharForever"
 
 local frame
@@ -1820,21 +1820,23 @@ ApplySidePanel = function(open)
             panel:Hide()
         end
     end
-    if titleText and classText then
+    -- Title, class line and model buttons are centered over
+    -- the paperdoll (doll at x=12, width 400, center x=212),
+    -- not over the whole window: anchoring them to the doll
+    -- keeps them centered whether the side panel is expanded
+    -- (700px window) or collapsed (424px). The old frame
+    -- offset put them 48px right of the paperdoll center when
+    -- expanded. Doll top is 58px below the frame top, hence
+    -- the positive offsets for title/class.
+    if titleText and classText and dollFrame then
         titleText:ClearAllPoints()
-        titleText:SetPoint("TOP", frame, "TOP",
-            open and -90 or 0, -12)
+        titleText:SetPoint("TOP", dollFrame, "TOP", 0, 46)
         classText:ClearAllPoints()
-        classText:SetPoint("TOP", frame, "TOP",
-            open and -90 or 0, -34)
+        classText:SetPoint("TOP", dollFrame, "TOP", 0, 24)
     end
-    if modelButtonRow then
-        -- Keep the model buttons centered under the title:
-        -- offset with the wide window, dead center of the
-        -- narrow window when the side panel is collapsed.
+    if modelButtonRow and dollFrame then
         modelButtonRow:ClearAllPoints()
-        modelButtonRow:SetPoint("TOP", frame, "TOP",
-            open and -90 or 0, -64)
+        modelButtonRow:SetPoint("TOP", dollFrame, "TOP", 0, -6)
     end
     if expandText then
         expandText:SetText(open and "<" or ">")
@@ -3116,12 +3118,12 @@ local function CreateMainFrame()
     frame.portrait = portrait
 
     titleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    titleText:SetPoint("TOP", frame, "TOP", -90, -12)
+    titleText:SetPoint("TOP", frame, "TOP", -138, -12)
     titleText:SetJustifyH("CENTER")
     titleText:SetTextColor(1, 1, 1)
 
     classText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    classText:SetPoint("TOP", frame, "TOP", -90, -34)
+    classText:SetPoint("TOP", frame, "TOP", -138, -34)
     classText:SetJustifyH("CENTER")
     classText:SetTextColor(1, 0.82, 0.25)
 
@@ -3215,13 +3217,15 @@ local function CreateMainFrame()
     CreateSwapMenu()
 
     -- Centered row under the class/level line, like Forever.
-    -- Five 26px buttons with 4px gaps span 146px; the row is
-    -- anchored by its top-center to the title center and
-    -- recentered by ApplySidePanel when the panel collapses.
+    -- Five 26px buttons with 4px gaps span 146px; anchored by
+    -- its top-center to the paperdoll center so it stays
+    -- centered with the side panel expanded or collapsed
+    -- (ApplySidePanel re-anchors title/class/buttons the
+    -- same way).
     modelButtonRow = CreateFrame("Frame", nil, frame)
     modelButtonRow:SetWidth(146)
     modelButtonRow:SetHeight(22)
-    modelButtonRow:SetPoint("TOP", frame, "TOP", -90, -64)
+    modelButtonRow:SetPoint("TOP", doll, "TOP", 0, -6)
     CreateModelButton(modelButtonRow, "zoomin", 0, 0, function(elapsed)
         zoom = math.min(0.8, zoom + (elapsed and elapsed * 0.9 or 0.15))
         model:SetPosition(zoom, MODEL_CENTER_Y, -0.05)

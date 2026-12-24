@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.8
+Version: 1.3.9
 
 ## Install
 
@@ -30,9 +30,10 @@ Version: 1.3.8
   continuously; reset is a single click. The model stays
   centered between the equipment columns at every zoom
   level, with the side panel open or collapsed. The five gold
-  FontAwesome buttons sit in a row centered under the class/level
-  line at the top of the window, recentering when the side panel
-  is collapsed (icons in `media/`).
+  FontAwesome buttons sit in a row centered over the paperdoll
+  under the class/level line (title and class line centered the
+  same way), staying centered with the side panel expanded or
+  collapsed (icons in `media/`).
 - Small gold swap arrows beside every equipment slot (right side
   of the left column, left side of the right column, above the
   weapons) open a dark/gold list of equippable bag items for
