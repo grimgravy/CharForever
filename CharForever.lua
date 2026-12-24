@@ -1,9 +1,9 @@
--- CharForever 1.3.28
+-- CharForever 1.3.29
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.28"
+local VERSION = "1.3.29"
 local ADDON = "CharForever"
 
 local frame
@@ -1536,11 +1536,15 @@ local function BuildStats()
     local names = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
     local primaryValues = {}
     local primaryColors = {}
+    local primaryPos = {}
+    local primaryNeg = {}
     for i = 1, 5 do
         local base, effective, posBuff, negBuff =
             Call(UnitStat, "player", i)
         primaryValues[i] = effective
         primaryColors[i] = BonusColor(base, effective, posBuff, negBuff)
+        primaryPos[i] = posBuff
+        primaryNeg[i] = negBuff
     end
     local function PrimaryTip(i)
         local effective = primaryValues[i]
@@ -1604,10 +1608,24 @@ local function BuildStats()
         BonusColor(armorBase, armor, armorPos, armorNeg))
 
     local melee = Section("Melee")
-    local lowDmg, hiDmg, offLow, offHi = Call(UnitDamage, "player")
-    Row(melee, "Damage", Num(lowDmg) .. " - " .. Num(hiDmg))
+    -- Melee values color green when buffed, red when
+    -- reduced, white otherwise, like Resistances/Base
+    -- Stats: UnitDamage returns the physical bonus from
+    -- buffs (physicalBonusPos/Neg) and UnitAttackPower
+    -- returns posBuff/negBuff, the same amounts Blizzard
+    -- colors from on the default sheet. Crit Chance has
+    -- no buff breakdown of its own, so it follows the
+    -- Agility buff amount. Speed and the rating rows
+    -- (Hit/Haste/Expertise/Armor Penetration) expose no
+    -- buff amount in 3.3.5, so they stay white.
+    local lowDmg, hiDmg, offLow, offHi, dmgPos, dmgNeg =
+        Call(UnitDamage, "player")
+    local dmgColor = BonusColor(nil, nil, dmgPos, dmgNeg)
+    Row(melee, "Damage", Num(lowDmg) .. " - " .. Num(hiDmg),
+        nil, dmgColor)
     if offLow and offLow > 0 then
-        Row(melee, "Off Hand Damage", Num(offLow) .. " - " .. Num(offHi))
+        Row(melee, "Off Hand Damage", Num(offLow) .. " - " .. Num(offHi),
+            nil, dmgColor)
     end
     local mainSpeed, offSpeed = Call(UnitAttackSpeed, "player")
     Row(melee, "Speed", string.format("%.2f", mainSpeed or 0) ..
@@ -1616,7 +1634,8 @@ local function BuildStats()
     local meleeAP = (apBase or 0) + (apPos or 0) + (apNeg or 0)
     Row(melee, "Attack Power", Num(meleeAP),
         string.format("Increases melee damage by %.1f damage per second",
-            meleeAP / 14))
+            meleeAP / 14),
+        BonusColor(nil, nil, apPos, apNeg))
     Row(melee, "Hit Rating", Num(Call(GetCombatRating, 6)) ..
         " (" .. Pct(Call(GetCombatRatingBonus, 6)) .. ")",
         string.format("Increases your chance to hit with melee attacks by %.2f%% (%d hit rating)",
@@ -1624,7 +1643,8 @@ local function BuildStats()
             Call(GetCombatRating, 6) or 0))
     Row(melee, "Crit Chance", Pct(Call(GetCritChance)),
         string.format("Your melee attacks have a %.2f%% chance to critically strike for extra damage",
-            Call(GetCritChance) or 0))
+            Call(GetCritChance) or 0),
+        BonusColor(nil, nil, primaryPos[2], primaryNeg[2]))
     local expertiseMain, expertiseOff = Call(GetExpertisePercent)
     Row(melee, "Expertise", Num(Call(GetExpertise)),
         string.format("Reduces the chance your melee attacks are dodged or parried by %.2f%%",
