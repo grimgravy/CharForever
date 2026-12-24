@@ -1,10 +1,10 @@
--- CharForever 1.4.4
+-- CharForever 1.4.5
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.4"
+local VERSION = "1.4.5"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -4458,8 +4458,11 @@ function F.GetPetButton(index)
     button.label:SetTextColor(0.92, 0.85, 0.65)
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnClick", function(self)
-        if InCombatLockdown() then
-            F.Print("Pets cannot be summoned or dismissed in combat.")
+        -- Companions may be summoned/dismissed in combat;
+        -- mounts keep the combat restriction.
+        if InCombatLockdown() and
+            self.companionType == "MOUNT" then
+            F.Print("Mounts cannot be summoned or dismissed in combat.")
             return
         end
         if self.summoned then
@@ -4505,8 +4508,8 @@ function F.GetPetButton(index)
 end
 
 function F.SummonRandomCompanion(kind)
-    if InCombatLockdown() then
-        F.Print("Pets cannot be summoned in combat.")
+    if kind == "MOUNT" and InCombatLockdown() then
+        F.Print("Mounts cannot be summoned in combat.")
         return
     end
     if kind == "MOUNT" and type(IsFlying) == "function" and

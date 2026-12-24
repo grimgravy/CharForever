@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.4
+Version: 1.4.5
 
 ## Install
 
@@ -100,7 +100,10 @@ Version: 1.4.4
   skill description on hover.
 - Pets tab listing learned companions and mounts as clickable
   icons (summoned one highlighted green): click to summon or
-  dismiss, drag an icon to an action bar, or use the
+  dismiss (companions can be summoned and dismissed in
+  combat, including with **Random Pet**; mounts keep the
+  combat, flying and indoors restrictions), drag an icon to
+  an action bar, or use the
   **Random Pet** / **Random Mount** buttons. The header shows
   companion/mount counts and your active hunter/warlock pet
   (family, level and happiness) when you have one out.
@@ -193,6 +196,11 @@ Version: 1.4.4
   create/save/rename/delete, title changes and pet dragging
   are also blocked in combat with a chat message instead of
   calling protected APIs.
+- 1.4.5: companions can be summoned (and dismissed) in
+  combat, by clicking their icon or with **Random Pet**;
+  mounts keep the combat restriction, plus the flying and
+  indoors checks. Dragging a pet icon to an action bar is
+  still blocked in combat.
 
 Hold Alt while hovering an equipped slot to highlight the swap
 arrows, show the clickable swap flyout and the "Place In Bags"
