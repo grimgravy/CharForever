@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.9
+Version: 1.4.11
 
 ## Install
 
@@ -64,8 +64,15 @@ Version: 1.4.9
   (green arrow, like the default sheet): hover it for
   "Place In Bags" and click it to unequip that item straight
   into your bags.
-- Right-clicking a trinket uses it (secure button, works in
-  combat, cooldown spiral on the slot). Right-clicking any
+- Shift+right-clicking an equipped item opens the gem
+  socketing window, like the default sheet (an item with
+  no sockets opens nothing; socketing is blocked in
+  combat with a chat message). Right-clicking a trinket
+  or the tabard uses it (secure
+  button, works in combat, cooldown spiral on the slot;
+  tabard teleports still obey their own combat/cooldown
+  rules) — Shift+right-click on them sockets instead of
+  using them. Right-clicking any
   other equipped item does nothing, so gear never
   drops into your bags by accident. Unequip by dragging the
   item to your bags, Alt-hovering it and clicking the bag
@@ -74,18 +81,18 @@ Version: 1.4.9
   Ctrl-click for the dressing room. In combat only weapons
   (main hand, off hand and ranged) can be clicked, dragged
   or swapped; armor and tabard changes are blocked with a
-  chat message. The secure trinket
+  chat message. The secure use
   buttons are separate overlays positioned over the trinket
-  slots (not children of the window and not anchored to it;
+  and tabard slots (not children of the window and not anchored to it;
   their position is synced out of combat), so the sheet
   itself opens, closes, moves and resizes during combat
   like the default character window, with no blocked-action
   error. Tradeoffs: if you open it in combat after closing
-  it out of combat, right-click trinket use waits until
+  it out of combat, right-click item use waits until
   combat ends (the slot tooltip still works); closing it in
-  combat leaves the two invisible trinket overlays clickable
+  combat leaves the three invisible use overlays clickable
   until combat ends; and moving, scaling or resetting the
-  window in combat leaves the trinket overlays at the old
+  window in combat leaves the use overlays at the old
   spot until combat ends, when they re-sync. Blizzard
   equipment sets cannot be created, saved, renamed or
   deleted in combat either, and titles cannot be changed
@@ -168,7 +175,7 @@ Version: 1.4.9
 - `/charforever scale 0.5-1.5` — set window scale
 - `/charforever reset` — reset position and scale
 - `/charforever version` — show version
-- `/charforever debug` — trinket overlay mouse/strata/level/attributes
+- `/charforever debug` — trinket/tabard overlay mouse/strata/level/attributes
 
 `/cforever` works as a short alias.
 
@@ -266,3 +273,19 @@ the list (Alt+click a list item equips it).
   beside race/class/level in the header and as a General
   stat row, using the GearScore addon's own API/global
   when loaded, with the classic formula as fallback.
+- 1.4.10: right-clicking the tabard (slot 19) uses it too,
+  through the same secure overlay as the trinkets
+  (type2="item" + slot, synced out of combat, cooldown
+  spiral on the slot, tooltip hint, debug line). Left-click,
+  drag, Alt swap and Shift compare on the tabard are
+  unchanged, and tabard changes are still blocked in combat.
+- 1.4.11: Shift+right-click an equipped item opens the
+  gem socketing window (SocketInventoryItem), like the
+  default sheet, with a tooltip hint on equipped items.
+  On trinkets/tabard the secure overlay gets shift-type2
+  ATTRIBUTE_NOOP attributes (every Shift combination,
+  re-asserted on each out-of-combat sync) so Shift+right
+  sockets instead of using the item. Socketing in combat
+  is refused with a chat message; plain right-click,
+  Alt swap/flyout/bag icon and Shift hover compare are
+  unchanged.

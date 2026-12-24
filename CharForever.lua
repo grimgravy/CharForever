@@ -1,10 +1,10 @@
--- CharForever 1.4.9
+-- CharForever 1.4.11
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.9"
+local VERSION = "1.4.11"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -19,7 +19,7 @@ local frame
 local model
 local titleText, classText, versionText
 local equipButtons = {}
-local secureTrinketButtons = {}
+local secureUseButtons = {}
 local hoveredEquipButton
 local altBagButton, altBagOwner, altBagHideAt
 local altFlyout, altFlyoutButtons, altFlyoutOwner
@@ -182,10 +182,11 @@ function F.RestorePosition()
     frame:SetScale(db.scale or 1)
 end
 
--- The secure trinket buttons are NOT children of the main
+-- The secure use buttons (trinkets 13/14 and tabard 19)
+-- are NOT children of the main
 -- window and are NOT anchored to anything inside it: they
 -- are separate always-shown overlays parented to UIParent
--- whose position/size over the trinket slots is synced
+-- whose position/size over those slots is synced
 -- only out of combat (see CreateEquipButton). Anchoring a
 -- secure frame to the plain slot (1.4.3) made showing,
 -- hiding, moving or scaling the window in combat move a
@@ -197,18 +198,18 @@ end
 -- mouse/hit-rect/position/size syncs (protected on secure
 -- frames) wait for PLAYER_REGEN_ENABLED. Tradeoffs, same
 -- family as BagForever: opening the sheet in combat after
--- closing it out of combat leaves the trinket overlays
+-- closing it out of combat leaves the use overlays
 -- mouse-disabled until combat ends (the plain slot
--- underneath still shows its tooltip; right-click trinket
--- use waits), closing it in combat leaves the two
+-- underneath still shows its tooltip; right-click use
+-- waits), closing it in combat leaves the three
 -- invisible 38x38 overlays mouse-enabled until combat
 -- ends, and moving/scaling/resetting the window in combat
 -- leaves the overlays at the old spot until combat ends
 -- (they re-sync on PLAYER_REGEN_ENABLED).
-function F.SyncSecureTrinkets()
+function F.SyncSecureUseButtons()
     local open = frame and frame:IsShown()
     local lockdown = InCombatLockdown()
-    for _, button in pairs(secureTrinketButtons) do
+    for _, button in pairs(secureUseButtons) do
         button:SetAlpha(open and 1 or 0)
         if not lockdown then
             -- Re-assert everything the secure handler needs,
@@ -222,13 +223,23 @@ function F.SyncSecureTrinkets()
             -- is not SetToplevel, so clicking/dragging it can
             -- no longer raise its plain slots over the overlay
             -- and swallow the right-click (the plain slot's
-            -- right-click does nothing, which read as "trinket
+            -- right-click does nothing, which read as "item
             -- cannot be clicked").
             button:Show()
             button:SetFrameStrata("MEDIUM")
             button:SetFrameLevel(1000)
             button:SetAttribute("type1", nil)
             button:SetAttribute("type2", "item")
+            -- Shift+right-click opens gem socketing in
+            -- PreClick (see EquipButtonClick); without these
+            -- noops the secure handler would fall back to
+            -- type2 and use the trinket/tabard instead.
+            -- Cover every Shift combination, like BagForever.
+            local noop = ATTRIBUTE_NOOP or ""
+            button:SetAttribute("shift-type2", noop)
+            button:SetAttribute("alt-shift-type2", noop)
+            button:SetAttribute("ctrl-shift-type2", noop)
+            button:SetAttribute("alt-ctrl-shift-type2", noop)
             button:SetAttribute("slot", button.slot)
             button:RegisterForClicks("LeftButtonUp",
                 "RightButtonUp")
@@ -390,12 +401,30 @@ function F.RefreshEquipment()
 end
 
 function F.EquipClick(button, mouseButton)
-    -- Right-click does nothing here: unequip only by dragging
-    -- the item to your bags, or swap with the arrows /
-    -- Alt+click. Trinket slots (13/14) are secure buttons
-    -- whose right-click uses the trinket (see
-    -- CreateEquipButton); UseInventoryItem is protected, so
-    -- calling it from addon code would be blocked.
+    -- Shift+right-click an equipped item opens the gem
+    -- socketing window, like the default sheet
+    -- (SocketInventoryItem is the 3.3.5 API for it; an item
+    -- with no sockets simply opens nothing). This runs for
+    -- plain slots and, via PreClick, for the secure
+    -- trinket/tabard overlays, whose shift-type2 noops keep
+    -- the secure handler from using the item instead.
+    if mouseButton == "RightButton" and IsShiftKeyDown() then
+        if GetInventoryItemLink("player", button.slot) then
+            if InCombatLockdown() then
+                F.Print("You cannot socket gems in combat.")
+            elseif SocketInventoryItem then
+                SocketInventoryItem(button.slot)
+            end
+        end
+        return
+    end
+    -- Plain right-click does nothing here: unequip only by
+    -- dragging the item to your bags, or swap with the
+    -- arrows / Alt+click. Trinket (13/14) and tabard (19)
+    -- slots are secure buttons whose right-click uses the
+    -- item (see CreateEquipButton); UseInventoryItem is
+    -- protected, so calling it from addon code would be
+    -- blocked.
     if mouseButton == "RightButton" then
         return
     end
@@ -1299,11 +1328,11 @@ function F.ShowAltFlyout(owner)
 end
 
 function F.CreateEquipButton(parent, slot, x, y)
-    -- Every slot is a plain button. Trinket slots also get
-    -- a secure action button overlay (created below, parent
-    -- UIParent, positioned over this slot out of combat):
-    -- right-click uses
-    -- the equipped trinket through the secure handler
+    -- Every slot is a plain button. Trinket (13/14) and
+    -- tabard (19) slots also get a secure action button
+    -- overlay (created below, parent UIParent, positioned
+    -- over this slot out of combat): right-click uses
+    -- the equipped item through the secure handler
     -- (type2="item" + slot attribute, no bag, so the secure
     -- code calls UseInventoryItem(slot)), which works in
     -- combat and never triggers a blocked-action error.
@@ -1311,7 +1340,7 @@ function F.CreateEquipButton(parent, slot, x, y)
     -- what lets the sheet open/close during combat: a
     -- window containing secure children cannot be shown or
     -- hidden by addon code in combat, a plain one can.
-    local isTrinket = (slot == 13 or slot == 14)
+    local isUseSlot = (slot == 13 or slot == 14 or slot == 19)
     local button = CreateFrame("Button", nil, parent)
     button.slot = slot
     button:SetWidth(38)
@@ -1356,22 +1385,30 @@ function F.CreateEquipButton(parent, slot, x, y)
     highlight:SetBlendMode("ADD")
 
     local function EquipButtonClick(self, mouseButton)
-        if mouseButton == "RightButton" and isTrinket and
+        if mouseButton == "RightButton" and IsShiftKeyDown() then
+            -- Gem socketing (see F.EquipClick): works from
+            -- the plain slot and the secure overlay alike,
+            -- and must not fall into the stale-overlay
+            -- right-click-use warning below.
+            F.EquipClick(self, mouseButton)
+            return
+        end
+        if mouseButton == "RightButton" and isUseSlot and
             self == button then
             -- The plain slot got the right-click, so the
             -- secure overlay missed it: it is stale (sheet
             -- opened or moved in combat, where its mouse/
             -- position cannot be re-synced) or was covered.
             -- Out of combat, re-seat it so the next
-            -- right-click uses the trinket; in combat say why
+            -- right-click uses the item; in combat say why
             -- instead of silently doing nothing.
             if InCombatLockdown() then
-                F.Print("Right-click trinket use waits until " ..
+                F.Print("Right-click item use waits until " ..
                     "combat ends (the sheet was opened or " ..
                     "moved in combat).")
             else
-                F.SyncSecureTrinkets()
-                F.Print("Trinket button re-synced; " ..
+                F.SyncSecureUseButtons()
+                F.Print("Use button re-synced; " ..
                     "right-click again to use it.")
             end
             return
@@ -1458,11 +1495,16 @@ function F.CreateEquipButton(parent, slot, x, y)
                     "Click the bag icon to place in bags",
                     0.5, 0.5, 0.5)
             end
-            if self.slot == 13 or self.slot == 14 then
+            if self.slot == 13 or self.slot == 14 or
+                self.slot == 19 then
                 GameTooltip:AddLine(
-                    "Right-click to use this trinket",
+                    "Right-click to use this " ..
+                    (self.slot == 19 and "tabard" or "trinket"),
                     0.5, 0.5, 0.5)
             end
+            GameTooltip:AddLine(
+                "Shift+right-click to socket gems",
+                0.5, 0.5, 0.5)
             GameTooltip:AddLine(
                 "Drag to your bags to unequip", 0.5, 0.5, 0.5)
         else
@@ -1543,7 +1585,7 @@ function F.CreateEquipButton(parent, slot, x, y)
     button:SetScript("OnUpdate", EquipUpdate)
     button:SetScript("OnLeave", EquipLeave)
     equipButtons[slot] = button
-    if isTrinket then
+    if isUseSlot then
         -- Secure overlay, parented to UIParent (not the
         -- window) and deliberately NOT anchored to the
         -- plain slot: an anchor into the window would make
@@ -1551,15 +1593,23 @@ function F.CreateEquipButton(parent, slot, x, y)
         -- a secure frame, which is blocked ("Interface
         -- action failed because of an AddOn"). Its position
         -- over the slot is synced out of combat only, by
-        -- F.SyncSecureTrinkets. It is created once, out of
+        -- F.SyncSecureUseButtons. It is created once, out of
         -- combat (the frame is built eagerly on login),
         -- always shown, and only faded in/out with the
         -- sheet.
         local overlay = CreateFrame("Button",
-            "CharForeverTrinketSlot" .. slot, UIParent,
+            "CharForeverUseSlot" .. slot, UIParent,
             "SecureActionButtonTemplate")
         overlay:SetAttribute("type1", nil)
         overlay:SetAttribute("type2", "item")
+        -- Shift+right-click sockets gems in PreClick; the
+        -- shift-type2 noops stop the secure handler falling
+        -- back to type2 and using the trinket/tabard.
+        local noop = ATTRIBUTE_NOOP or ""
+        overlay:SetAttribute("shift-type2", noop)
+        overlay:SetAttribute("alt-shift-type2", noop)
+        overlay:SetAttribute("ctrl-shift-type2", noop)
+        overlay:SetAttribute("alt-ctrl-shift-type2", noop)
         overlay:SetAttribute("slot", slot)
         overlay.slot = slot
         overlay.plainButton = button
@@ -1581,7 +1631,7 @@ function F.CreateEquipButton(parent, slot, x, y)
             "Interface\\Buttons\\ButtonHilight-Square")
         overlayHighlight:SetBlendMode("ADD")
         -- Do not override OnClick: it belongs to the secure
-        -- template (right-click trinket use). Left-click
+        -- template (right-click item use). Left-click
         -- handling runs in PreClick, hover/drag share the
         -- plain slot handlers.
         overlay:SetScript("PreClick", EquipButtonClick)
@@ -1591,7 +1641,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         overlay:SetScript("OnUpdate", EquipUpdate)
         overlay:SetScript("OnLeave", EquipLeave)
         button.secureOverlay = overlay
-        secureTrinketButtons[slot] = overlay
+        secureUseButtons[slot] = overlay
     end
     return button
 end
@@ -3258,7 +3308,7 @@ function F.SelectTab(tab, keepSidePanel)
     F.GetDB().tab = tab
     if not keepSidePanel and not F.GetDB().sidePanelOpen then
         -- Explicitly opening a tab expands the side panel.
-        -- The window is plain (secure trinkets are separate
+        -- The window is plain (secure use buttons are separate
         -- overlays), so resizing works in combat too.
         if F.ApplySidePanel then
             F.ApplySidePanel(true)
@@ -3281,7 +3331,7 @@ function F.SelectTab(tab, keepSidePanel)
         end
     end
     F.RefreshAll()
-    F.SyncSecureTrinkets()
+    F.SyncSecureUseButtons()
 end
 
 -- Expand/collapse arrow at the top right, under the close
@@ -3325,7 +3375,7 @@ F.ApplySidePanel = function(open)
     if expandText then
         expandText:SetText(open and "<" or ">")
     end
-    F.SyncSecureTrinkets()
+    F.SyncSecureUseButtons()
 end
 
 function F.ToggleSidePanel()
@@ -5147,7 +5197,7 @@ function F.CreateMainFrame()
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         F.SavePosition()
-        F.SyncSecureTrinkets()
+        F.SyncSecureUseButtons()
     end)
     F.ApplyWindowSkin(frame)
     frame:Hide()
@@ -5330,25 +5380,25 @@ function F.CreateMainFrame()
     F.ApplySidePanel(F.GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
-        F.SyncSecureTrinkets()
+        F.SyncSecureUseButtons()
         F.CloseSwapMenu()
         F.HideAltBagButton(true)
     end)
     frame:SetScript("OnShow", function()
-        F.SyncSecureTrinkets()
+        F.SyncSecureUseButtons()
         SetPortraitTexture(frame.portrait, "player")
         F.RefreshModel()
         F.SelectTab(F.GetDB().tab or "character", true)
     end)
     F.RestorePosition()
-    F.SyncSecureTrinkets()
+    F.SyncSecureUseButtons()
 end
 
 function F.ToggleCharForever(tab)
     if not frame then
         if InCombatLockdown() then
             -- Only reachable if the sheet was never built
-            -- before combat (the secure trinket overlays
+            -- before combat (the secure use overlays
             -- cannot be created/set up in combat). The frame
             -- is built eagerly on login, so this is just a
             -- fallback: queue the open for combat end.
@@ -5370,7 +5420,7 @@ function F.ToggleCharForever(tab)
         F.RestorePosition()
         frame:Show()
         if tab then F.SelectTab(tab) end
-        F.SyncSecureTrinkets()
+        F.SyncSecureUseButtons()
     end
 end
 
@@ -5437,7 +5487,7 @@ pcall(eventFrame.RegisterEvent, eventFrame,
 -- green/red coloring without a UNIT_STATS-style event.
 pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_AURA")
--- Trinket cooldown spiral starting while the sheet is open.
+-- Trinket/tabard cooldown spiral starting while the sheet is open.
 pcall(eventFrame.RegisterEvent, eventFrame,
     "SPELL_UPDATE_COOLDOWN")
 
@@ -5477,7 +5527,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         -- hit-rect state now that protected toggles are
         -- allowed again (also covers a window moved or
         -- scaled during combat).
-        F.SyncSecureTrinkets()
+        F.SyncSecureUseButtons()
         if F.GetDB().useEquipmentManager and
             type(SetCVar) == "function" then
             pcall(SetCVar, "equipmentManager", "1")
@@ -5532,7 +5582,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
                 end
             end
         end
-        -- Build the sheet (and its secure trinket overlays)
+        -- Build the sheet (and its secure use overlays)
         -- now, out of combat, so it can open in combat later.
         if not frame and not InCombatLockdown() then
             F.CreateMainFrame()
@@ -5563,7 +5613,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             F.CloseSwapMenu()
             F.RefreshEquipment()
             F.RefreshModel()
-            F.SyncSecureTrinkets()
+            F.SyncSecureUseButtons()
         end
         F.RefreshAll()
     end
@@ -5600,7 +5650,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         if frame then
             F.RestorePosition()
             F.ApplySidePanel(true)
-            F.SyncSecureTrinkets()
+            F.SyncSecureUseButtons()
         end
         F.Print("Position and scale reset.")
     elseif string.sub(msg, 1, 5) == "scale" then
@@ -5609,7 +5659,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
             F.GetDB().scale = value
             if frame then
                 frame:SetScale(value)
-                F.SyncSecureTrinkets()
+                F.SyncSecureUseButtons()
             end
             F.Print("Scale set to " .. value .. ".")
         else
@@ -5619,13 +5669,13 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         F.Print("Version " .. VERSION .. " shown=" ..
             tostring(frame and frame:IsShown()) ..
             " lockdown=" .. tostring(InCombatLockdown()))
-        for slot = 13, 14 do
-            local overlay = secureTrinketButtons[slot]
+        for _, slot in ipairs({ 13, 14, 19 }) do
+            local overlay = secureUseButtons[slot]
             local plain = equipButtons[slot]
             if overlay and plain then
                 local left, right, top, bottom =
                     overlay:GetHitRectInsets()
-                F.Print("trinket " .. slot ..
+                F.Print("use slot " .. slot ..
                     " overlay mouse=" ..
                     tostring(overlay:IsMouseEnabled()) ..
                     " alpha=" ..
@@ -5649,7 +5699,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
                         plain:GetLeft() or -1,
                         plain:GetTop() or -1))
             else
-                F.Print("trinket " .. slot .. " overlay missing")
+                F.Print("use slot " .. slot .. " overlay missing")
             end
         end
     elseif msg == "version" then
