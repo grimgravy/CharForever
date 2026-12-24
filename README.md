@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.6
+Version: 1.4.7
 
 ## Install
 
@@ -232,3 +232,6 @@ bag icon (only Shift compares items, without the bag/flyout);
 Alt+click the equipped item to equip the best bag
 alternative for that slot, or click a swap arrow to pick from
 the list (Alt+click a list item equips it).
+- 1.4.7: fractional stat changes in the Shift comparison
+  (weapon DPS) now show one decimal place, e.g.
+  -67.1 Damage Per Second instead of -67.053558349609.

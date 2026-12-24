@@ -1,10 +1,10 @@
--- CharForever 1.4.6
+-- CharForever 1.4.7
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.6"
+local VERSION = "1.4.7"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -812,10 +812,16 @@ function F.AddStatDiffLines(tip, newLink, equippedLink)
     tip:AddLine("Stat change if equipped:", 1, 0.82, 0.25)
     for _, line in ipairs(lines) do
         local sign = line.diff > 0 and "+" or ""
+        -- DPS (and any fractional stat) comes back as a long float
+        -- like -67.053558349609; show one decimal, integers as-is.
+        local value = line.diff
+        if value % 1 ~= 0 then
+            value = string.format("%.1f", value)
+        end
         if line.diff > 0 then
-            tip:AddLine(sign .. line.diff .. " " .. line.name, 0.2, 1, 0.2)
+            tip:AddLine(sign .. value .. " " .. line.name, 0.2, 1, 0.2)
         else
-            tip:AddLine(sign .. line.diff .. " " .. line.name, 1, 0.25, 0.25)
+            tip:AddLine(sign .. value .. " " .. line.name, 1, 0.25, 0.25)
         end
     end
 end
