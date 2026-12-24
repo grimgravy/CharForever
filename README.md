@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.9
+Version: 1.3.10
 
 ## Install
 
@@ -56,7 +56,7 @@ Version: 1.3.9
   again cancels a queued open).
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
-  armor), Primary Attributes, Melee, Ranged, Spell, Defense and
+  armor), Primary Attributes (total with base+bonus, e.g. 123 (80+43)), Melee, Ranged, Spell, Defense and
   Resistances. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
   Reputation (expandable faction list with standing and
