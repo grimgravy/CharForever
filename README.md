@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.16
+Version: 1.3.17
 
 ## Install
 
@@ -21,7 +21,7 @@ Version: 1.3.16
 
 ## Features
 
-- Character name title, race/class/level in gold, portrait ring.
+- Character name title, race/class/level in gold, clean portrait (no ring over the photo).
 - Equipment columns left and right of the model, weapons below,
   quality borders, stack counts, durability %, cooldown spiral.
 - 3D model: drag to rotate, mouse wheel or magnifier buttons to zoom,

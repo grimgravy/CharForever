@@ -1,9 +1,9 @@
--- CharForever 1.3.16
+-- CharForever 1.3.17
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.16"
+local VERSION = "1.3.17"
 local ADDON = "CharForever"
 
 local frame
@@ -3662,19 +3662,14 @@ local function CreateMainFrame()
     frame:Hide()
     tinsert(UISpecialFrames, "CharForeverFrame")
 
-    -- Portrait ring, top-left, like Forever.
+    -- Portrait, top-left, clean without a ring over the photo.
     local iconFrame = CreateFrame("Frame", nil, frame)
     iconFrame:SetWidth(40)
     iconFrame:SetHeight(40)
     iconFrame:SetPoint("TOPLEFT", 6, -3)
     local portrait = iconFrame:CreateTexture(nil, "ARTWORK")
-    portrait:SetPoint("TOPLEFT", 9, -9)
-    portrait:SetPoint("BOTTOMRIGHT", -9, 9)
+    portrait:SetAllPoints(iconFrame)
     SetPortraitTexture(portrait, "player")
-    local ring = iconFrame:CreateTexture(nil, "OVERLAY")
-    ring:SetAllPoints(iconFrame)
-    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-    ring:SetVertexColor(0.85, 0.70, 0.35)
     frame.portrait = portrait
 
     titleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
