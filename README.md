@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.14
+Version: 1.3.15
 
 ## Install
 
@@ -44,12 +44,17 @@ Version: 1.3.14
   holding **Alt** while hovering an equipped item highlights
   all the swap arrows and shows a comparison tooltip (the item
   on your cursor, or the best alternative for that slot from
-  your bags) with the stat change versus the equipped item.
+  your bags) with the stat change versus the equipped item,
+  plus a small **bag icon** between the slot and the tooltip
+  (green arrow, like the default sheet): hover it for
+  "Place In Bags" and click it to unequip that item straight
+  into your bags.
 - Right-clicking a trinket uses it (secure button, works in
   combat, cooldown spiral on the slot). Right-clicking any
   other equipped item does nothing, so gear never
   drops into your bags by accident. Unequip by dragging the
-  item to your bags, or swap it with the slot arrows /
+  item to your bags, Alt-hovering it and clicking the bag
+  icon beside the tooltip, or swap it with the slot arrows /
   Alt+click. Drag items on/off slots, Shift-click to link,
   Ctrl-click for the dressing room. Equipment changes are
   blocked in combat with a chat message. Because the trinket

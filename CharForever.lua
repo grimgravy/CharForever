@@ -1,9 +1,9 @@
--- CharForever 1.3.14
+-- CharForever 1.3.15
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.14"
+local VERSION = "1.3.15"
 local ADDON = "CharForever"
 
 local frame
@@ -11,6 +11,7 @@ local model
 local titleText, classText, versionText
 local equipButtons = {}
 local hoveredEquipButton
+local altBagButton, altBagOwner, altBagHideAt
 local statRows = {}
 local repRows = {}
 local currencyRows = {}
@@ -690,6 +691,142 @@ local function BestBagItemForSlot(slot)
     return bestLink
 end
 
+
+-- "Place In Bags" bag icon, like the default sheet in Alan's
+-- photos: holding Alt over an equipped item shows a small bag
+-- button between the slot and its tooltip (the tooltip shifts
+-- right to make room, comparison tooltip stays to its right).
+-- Clicking the bag unequips that item into the bags. Moving
+-- the mouse from the slot onto the bag must not dismiss it, so
+-- hiding is delayed briefly and cancelled while the mouse is
+-- over either the slot or the bag; releasing Alt while already
+-- over the bag also keeps it clickable.
+local function HideAltBagButton(hideTooltips)
+    altBagHideAt = nil
+    altBagOwner = nil
+    if altBagButton then altBagButton:Hide() end
+    if hideTooltips then
+        if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
+        GameTooltip:Hide()
+    end
+end
+
+local function ScheduleAltBagHide()
+    if altBagButton and altBagButton:IsShown() then
+        altBagHideAt = GetTime() + 0.35
+    end
+end
+
+local function PlaceEquippedInBags(slot)
+    if not GetInventoryItemTexture("player", slot) then return end
+    if CursorHasItem() then
+        Print("Put down the item on your cursor first.")
+        return
+    end
+    if InCombatLockdown() and slot < 16 then
+        Print("You cannot change armor in combat. Weapons only.")
+        return
+    end
+    PickupInventoryItem(slot)
+    if not CursorHasItem() then return end
+    PutItemInBackpack()
+    if CursorHasItem() then
+        for bag = 1, 4 do
+            PutItemInBag(bag + 19)
+            if not CursorHasItem() then break end
+        end
+    end
+    if CursorHasItem() then
+        ClearCursor()
+        Print("Your bags are full.")
+    end
+    HideAltBagButton(true)
+    RefreshEquipment()
+    if RefreshModel then RefreshModel() end
+end
+
+local function CreateAltBagButton()
+    if altBagButton then return altBagButton end
+    local button = CreateFrame("Button", "CharForeverPlaceInBags",
+        UIParent)
+    button:SetWidth(36)
+    button:SetHeight(36)
+    button:SetFrameStrata("TOOLTIP")
+    button:SetToplevel(true)
+    button:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    button:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+    button:RegisterForClicks("LeftButtonUp")
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("TOPLEFT", 2, -2)
+    icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Green down arrow over the bag, like the photos.
+    local arrow = button:CreateTexture(nil, "OVERLAY")
+    arrow:SetWidth(16)
+    arrow:SetHeight(16)
+    arrow:SetPoint("TOP", 0, -1)
+    arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+    arrow:SetVertexColor(0.2, 1, 0.2)
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints(button)
+    highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+    highlight:SetBlendMode("ADD")
+    button:SetScript("OnEnter", function(self)
+        altBagHideAt = nil
+        if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Place In Bags")
+        if altBagOwner then
+            local link = GetInventoryItemLink("player",
+                altBagOwner.slot)
+            if link then
+                GameTooltip:AddLine(link, 0.5, 0.5, 0.5)
+            end
+        end
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function()
+        ScheduleAltBagHide()
+    end)
+    button:SetScript("OnClick", function()
+        if altBagOwner then
+            PlaceEquippedInBags(altBagOwner.slot)
+        end
+    end)
+    button:SetScript("OnUpdate", function(self)
+        if not altBagHideAt then return end
+        if self:IsMouseOver() or
+            (altBagOwner and altBagOwner:IsMouseOver()) then
+            altBagHideAt = nil
+            return
+        end
+        if GetTime() >= altBagHideAt then
+            local owner = GameTooltip:GetOwner()
+            HideAltBagButton(owner == self or
+                owner == altBagOwner)
+        end
+    end)
+    button:Hide()
+    altBagButton = button
+    return button
+end
+
+local function ShowAltBagButton(owner)
+    local button = CreateAltBagButton()
+    altBagOwner = owner
+    altBagHideAt = nil
+    button:ClearAllPoints()
+    button:SetPoint("TOPLEFT", owner, "TOPRIGHT", 4, 0)
+    button:Show()
+end
+
 local function CreateEquipButton(parent, slot, x, y)
     -- Trinket slots are secure action buttons: right-click
     -- uses the equipped trinket through the secure handler
@@ -788,11 +925,28 @@ local function CreateEquipButton(parent, slot, x, y)
     button:SetScript("OnEnter", function(self)
         hoveredEquipButton = self
         SetSwapArrowsHighlighted(IsAltKeyDown())
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        if GetInventoryItemTexture("player", self.slot) then
+        local equipped = GetInventoryItemTexture("player", self.slot)
+        local showBag = equipped and IsAltKeyDown()
+        if showBag then
+            -- Shift the tooltip right so the bag icon fits
+            -- between the slot and the tooltip, like the
+            -- default sheet; comparison stays to its right.
+            GameTooltip:SetOwner(self, "ANCHOR_NONE")
+            GameTooltip:ClearAllPoints()
+            GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", 44, 0)
+        else
+            HideAltBagButton(false)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        end
+        if equipped then
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
                 "Alt+click to swap, hold Alt to compare", 0.5, 0.5, 0.5)
+            if showBag then
+                GameTooltip:AddLine(
+                    "Click the bag icon to place in bags",
+                    0.5, 0.5, 0.5)
+            end
             if self.slot == 13 or self.slot == 14 then
                 GameTooltip:AddLine(
                     "Right-click to use this trinket",
@@ -806,6 +960,7 @@ local function CreateEquipButton(parent, slot, x, y)
                 "Alt+click to equip from your bags", 0.5, 0.5, 0.5)
         end
         GameTooltip:Show()
+        if showBag then ShowAltBagButton(self) end
         -- Alt hover comparison, like the default sheet: the item
         -- on the cursor if there is one, otherwise the best
         -- alternative for this slot from the bags, with the stat
@@ -842,8 +997,15 @@ local function CreateEquipButton(parent, slot, x, y)
     button:SetScript("OnLeave", function(self)
         if hoveredEquipButton == self then hoveredEquipButton = nil end
         SetSwapArrowsHighlighted(false)
-        if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
-        GameTooltip:Hide()
+        if altBagButton and altBagButton:IsShown() and
+            altBagOwner == self then
+            -- Mouse may be heading for the bag icon: keep the
+            -- tooltips up briefly instead of dismissing them.
+            ScheduleAltBagHide()
+        else
+            if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
+            GameTooltip:Hide()
+        end
     end)
     equipButtons[slot] = button
     return button
@@ -3678,6 +3840,7 @@ local function CreateMainFrame()
     frame:SetScript("OnHide", function()
         pendingHide = false
         CloseSwapMenu()
+        HideAltBagButton(true)
     end)
     frame:SetScript("OnShow", function()
         SetPortraitTexture(frame.portrait, "player")
