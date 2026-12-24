@@ -1,9 +1,9 @@
--- CharForever 1.3.22
+-- CharForever 1.3.23
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.22"
+local VERSION = "1.3.23"
 local ADDON = "CharForever"
 
 local frame
@@ -12,6 +12,7 @@ local titleText, classText, versionText
 local equipButtons = {}
 local hoveredEquipButton
 local altBagButton, altBagOwner, altBagHideAt
+local altFlyout, altFlyoutButtons, altFlyoutOwner
 local statRows = {}
 local repRows = {}
 local currencyRows = {}
@@ -709,7 +710,9 @@ end
 local function HideAltBagButton(hideTooltips)
     altBagHideAt = nil
     altBagOwner = nil
+    altFlyoutOwner = nil
     if altBagButton then altBagButton:Hide() end
+    if altFlyout then altFlyout:Hide() end
     if hideTooltips then
         if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:Hide()
@@ -717,7 +720,8 @@ local function HideAltBagButton(hideTooltips)
 end
 
 local function ScheduleAltBagHide()
-    if altBagButton and altBagButton:IsShown() then
+    if (altBagButton and altBagButton:IsShown()) or
+        (altFlyout and altFlyout:IsShown()) then
         altBagHideAt = GetTime() + 0.35
     end
 end
@@ -811,6 +815,7 @@ local function CreateAltBagButton()
     button:SetScript("OnUpdate", function(self)
         if not altBagHideAt then return end
         if self:IsMouseOver() or
+            (altFlyout and altFlyout:IsMouseOver()) or
             (altBagOwner and altBagOwner:IsMouseOver()) then
             altBagHideAt = nil
             return
@@ -836,6 +841,223 @@ local function ShowAltBagButton(owner)
     button:EnableMouse(true)
     button:Show()
     button:Raise()
+end
+
+-- Alt-hover swap flyout: holding Alt over a slot shows the
+-- alternative items for that slot from your bags as clickable
+-- icons beside the slot (like the equipment flyout), next to
+-- the "Place In Bags" bag icon. Hover an icon for its tooltip
+-- and stat change, click it to equip/swap. Moving the mouse
+-- from the slot onto the flyout must not dismiss it (shared
+-- delayed hide with the bag icon), and releasing Alt while
+-- already over the flyout keeps it clickable.
+local function BagAlternativesForSlot(slot)
+    local items = {}
+    local equippedLink = GetInventoryItemLink("player", slot)
+    for bag = 0, 4 do
+        for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
+            local link = GetContainerItemLink(bag, bagSlot)
+            if link and link ~= equippedLink then
+                local name, _, quality, itemLevel, _, _, _, _,
+                    equipLoc, texture = GetItemInfo(link)
+                local slots = equipLoc and EQUIP_LOC_SLOTS[equipLoc]
+                if name and slots then
+                    for _, candidate in ipairs(slots) do
+                        if candidate == slot then
+                            local _, count = GetContainerItemInfo(
+                                bag, bagSlot)
+                            items[#items + 1] = {
+                                bag = bag, bagSlot = bagSlot,
+                                link = link, name = name,
+                                quality = quality or 1,
+                                itemLevel = itemLevel or 0,
+                                texture = texture, count = count,
+                            }
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+    table.sort(items, function(a, b)
+        if a.quality ~= b.quality then return a.quality > b.quality end
+        if a.itemLevel ~= b.itemLevel then
+            return a.itemLevel > b.itemLevel
+        end
+        return a.name < b.name
+    end)
+    return items
+end
+
+local function CreateAltFlyout()
+    if altFlyout then return altFlyout end
+    local flyout = CreateFrame("Frame", "CharForeverAltFlyout",
+        UIParent)
+    flyout:SetFrameStrata("TOOLTIP")
+    flyout:SetFrameLevel(900)
+    flyout:SetAlpha(1)
+    flyout:EnableMouse(true)
+    flyout:SetToplevel(true)
+    flyout:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    flyout:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    flyout:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+    flyout.title = flyout:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalSmall")
+    flyout.title:SetPoint("TOPLEFT", 8, -6)
+    flyout.title:SetTextColor(1, 0.82, 0.25)
+    flyout.empty = flyout:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    flyout.empty:SetPoint("TOPLEFT", 8, -24)
+    flyout.empty:SetWidth(190)
+    flyout.empty:SetJustifyH("LEFT")
+    flyout.empty:SetText("No items in your bags for this slot.")
+    flyout.more = flyout:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    flyout.more:SetTextColor(0.6, 0.6, 0.6)
+    flyout:SetScript("OnEnter", function() altBagHideAt = nil end)
+    flyout:SetScript("OnLeave", ScheduleAltBagHide)
+    flyout:SetScript("OnUpdate", function(self)
+        if not altBagHideAt then return end
+        if self:IsMouseOver() or
+            (altBagButton and altBagButton:IsMouseOver()) or
+            (altFlyoutOwner and altFlyoutOwner:IsMouseOver()) then
+            altBagHideAt = nil
+            return
+        end
+        if GetTime() >= altBagHideAt then
+            HideAltBagButton(true)
+        end
+    end)
+    altFlyoutButtons = {}
+    flyout:Hide()
+    altFlyout = flyout
+    return flyout
+end
+
+local function GetAltFlyoutButton(index)
+    if altFlyoutButtons[index] then return altFlyoutButtons[index] end
+    local button = CreateFrame("Button", nil, altFlyout)
+    button:SetWidth(38)
+    button:SetHeight(38)
+    button:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    button:SetBackdropColor(0.08, 0.06, 0.04, 1)
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetPoint("TOPLEFT", 2, -2)
+    button.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    button.count = button:CreateFontString(nil, "OVERLAY",
+        "NumberFontNormal")
+    button.count:SetPoint("BOTTOMRIGHT", -2, 2)
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints(button)
+    highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+    highlight:SetBlendMode("ADD")
+    button:SetScript("OnEnter", function(self)
+        altBagHideAt = nil
+        if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetBagItem(self.bag, self.bagSlot)
+        GameTooltip:AddLine("Click to equip / swap", 0.2, 1, 0.2)
+        if altFlyoutOwner then
+            local equippedLink = GetInventoryItemLink("player",
+                altFlyoutOwner.slot)
+            if equippedLink then
+                AddStatDiffLines(GameTooltip, self.link, equippedLink)
+            end
+        end
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", ScheduleAltBagHide)
+    button:SetScript("OnClick", function(self)
+        if altFlyoutOwner then
+            EquipBagItem(self.bag, self.bagSlot,
+                altFlyoutOwner.slot, self.link)
+            HideAltBagButton(true)
+        end
+    end)
+    altFlyoutButtons[index] = button
+    return button
+end
+
+local function ShowAltFlyout(owner)
+    local flyout = CreateAltFlyout()
+    altFlyoutOwner = owner
+    altBagHideAt = nil
+    local items = BagAlternativesForSlot(owner.slot)
+    local shown = math.min(#items, 20)
+    local cols = math.max(1, math.min(shown, 5))
+    if shown == 0 then
+        flyout:SetWidth(206)
+        flyout:SetHeight(48)
+        flyout.empty:Show()
+        flyout.more:Hide()
+    else
+        local rows = math.ceil(shown / cols)
+        flyout:SetWidth(math.max(cols * 42 + 10, 170))
+        flyout:SetHeight(26 + rows * 42 +
+            (#items > shown and 16 or 6))
+        flyout.empty:Hide()
+        if #items > shown then
+            flyout.more:SetText("+" .. (#items - shown) ..
+                " more (use the swap arrow list)")
+            flyout.more:ClearAllPoints()
+            flyout.more:SetPoint("BOTTOMLEFT", 8, 6)
+            flyout.more:Show()
+        else
+            flyout.more:Hide()
+        end
+    end
+    flyout.title:SetText("Click to swap (" .. #items .. ")")
+    for index = 1, shown do
+        local item = items[index]
+        local button = GetAltFlyoutButton(index)
+        button.bag, button.bagSlot, button.link =
+            item.bag, item.bagSlot, item.link
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", flyout, "TOPLEFT",
+            6 + ((index - 1) % cols) * 42,
+            -24 - math.floor((index - 1) / cols) * 42)
+        button.icon:SetTexture(item.texture)
+        local color = ITEM_QUALITY_COLORS[item.quality]
+        if color then
+            button:SetBackdropBorderColor(color.r, color.g, color.b, 1)
+        else
+            button:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        end
+        if item.count and item.count > 1 then
+            button.count:SetText(item.count)
+        else
+            button.count:SetText("")
+        end
+        button:Show()
+    end
+    for index = shown + 1, #altFlyoutButtons do
+        altFlyoutButtons[index]:Hide()
+    end
+    flyout:ClearAllPoints()
+    if owner.swapSide == "right" then
+        flyout:SetPoint("TOPRIGHT", owner, "TOPLEFT", -52, 0)
+    elseif owner.swapSide == "bottom" then
+        flyout:SetPoint("BOTTOM", owner, "TOP", 0, 52)
+    else
+        flyout:SetPoint("TOPLEFT", owner, "TOPRIGHT", 52, 0)
+    end
+    flyout:SetAlpha(1)
+    flyout:EnableMouse(true)
+    flyout:Show()
+    flyout:Raise()
+    return flyout
 end
 
 local function CreateEquipButton(parent, slot, x, y)
@@ -943,24 +1165,47 @@ local function CreateEquipButton(parent, slot, x, y)
         hoveredEquipButton = self
         SetSwapArrowsHighlighted(IsAltKeyDown() or IsShiftKeyDown())
         local equipped = GetInventoryItemTexture("player", self.slot)
-        local showBag = equipped and IsAltKeyDown()
+        local showAlt = IsAltKeyDown()
+        local showBag = equipped and showAlt
         if showBag then
             -- Show the bag first, unconditionally: it does
             -- not depend on a comparison alternative existing.
-            -- Tooltip anchors to the bag, comparison to its right.
             ShowAltBagButton(self)
+        elseif altBagButton then
+            altBagButton:Hide()
+            altBagOwner = nil
+        end
+        -- Alt also shows the alternative bag items visually
+        -- as clickable icons beside the slot, to swap.
+        local flyout
+        if showAlt then
+            flyout = ShowAltFlyout(self)
+        elseif altFlyout then
+            altFlyout:Hide()
+            altFlyoutOwner = nil
+        end
+        if flyout then
+            GameTooltip:SetOwner(self, "ANCHOR_NONE")
+            GameTooltip:ClearAllPoints()
+            if self.swapSide == "right" then
+                GameTooltip:SetPoint("TOPRIGHT", flyout,
+                    "TOPLEFT", -4, 0)
+            else
+                GameTooltip:SetPoint("TOPLEFT", flyout,
+                    "TOPRIGHT", 4, 0)
+            end
+        elseif showBag then
             GameTooltip:SetOwner(self, "ANCHOR_NONE")
             GameTooltip:ClearAllPoints()
             GameTooltip:SetPoint("TOPLEFT", altBagButton,
                 "TOPRIGHT", 4, 0)
         else
-            HideAltBagButton(false)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         end
         if equipped then
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
-                "Alt+click to equip best, hold Alt for bag/compare (Shift also compares)", 0.5, 0.5, 0.5)
+                "Hold Alt: click a bag item beside the slot to swap; Alt+click equips best (Shift compares)", 0.5, 0.5, 0.5)
             if showBag then
                 GameTooltip:AddLine(
                     "Click the bag icon to place in bags",
@@ -980,6 +1225,7 @@ local function CreateEquipButton(parent, slot, x, y)
         end
         GameTooltip:Show()
         if showBag then ShowAltBagButton(self) end
+        if flyout then flyout:Show(); flyout:Raise() end
         -- Alt/Shift hover comparison, like the default sheet: the item
         -- on the cursor if there is one, otherwise the best
         -- alternative for this slot from the bags, with the stat
@@ -997,8 +1243,14 @@ local function CreateEquipButton(parent, slot, x, y)
                 GetInventoryItemLink("player", self.slot)
             if compareLink and compareLink ~= equippedLink then
                 ShoppingTooltip1:SetOwner(GameTooltip, "ANCHOR_NONE")
-                ShoppingTooltip1:SetPoint("TOPLEFT", GameTooltip,
-                    "TOPRIGHT", 4, 0)
+                ShoppingTooltip1:ClearAllPoints()
+                if self.swapSide == "right" then
+                    ShoppingTooltip1:SetPoint("TOPRIGHT", GameTooltip,
+                        "TOPLEFT", -4, 0)
+                else
+                    ShoppingTooltip1:SetPoint("TOPLEFT", GameTooltip,
+                        "TOPRIGHT", 4, 0)
+                end
                 ShoppingTooltip1:SetHyperlink(compareLink)
                 ShoppingTooltip1:AddLine(compareLabel, 0.5, 0.5, 0.5)
                 if equippedLink then
@@ -1015,9 +1267,8 @@ local function CreateEquipButton(parent, slot, x, y)
     end)
     button:SetScript("OnUpdate", function(self)
         if hoveredEquipButton == self and IsAltKeyDown() and
-            GetInventoryItemTexture("player", self.slot) and
-            not (altBagButton and altBagButton:IsShown() and
-                altBagOwner == self) then
+            not (altFlyout and altFlyout:IsShown() and
+                altFlyoutOwner == self) then
             local onEnter = self:GetScript("OnEnter")
             if onEnter then onEnter(self) end
         end
@@ -1025,9 +1276,11 @@ local function CreateEquipButton(parent, slot, x, y)
     button:SetScript("OnLeave", function(self)
         if hoveredEquipButton == self then hoveredEquipButton = nil end
         SetSwapArrowsHighlighted(false)
-        if altBagButton and altBagButton:IsShown() and
-            altBagOwner == self then
-            -- Mouse may be heading for the bag icon: keep the
+        if (altBagButton and altBagButton:IsShown() and
+            altBagOwner == self) or
+            (altFlyout and altFlyout:IsShown() and
+            altFlyoutOwner == self) then
+            -- Mouse may be heading for the bag/flyout: keep the
             -- tooltips up briefly instead of dismissing them.
             ScheduleAltBagHide()
         else

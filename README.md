@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.22
+Version: 1.3.23
 
 ## Install
 
@@ -46,7 +46,11 @@ Version: 1.3.22
   **Alt+click** an equipped or empty slot equips the best
   alternative for that slot from your bags (highest item
   level, then quality), and
-  holding **Alt** while hovering an equipped item highlights
+  holding **Alt** while hovering a slot shows the alternative
+  items for that slot from your bags visually as clickable
+  icons beside the slot (quality borders, best first; hover an
+  icon for its tooltip and stat change, click it to equip/swap),
+  highlights
   all the swap arrows and shows a comparison tooltip (the item
   on your cursor, or the best alternative for that slot from
   your bags) with the stat change versus the equipped item,
