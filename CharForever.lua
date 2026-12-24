@@ -66,10 +66,6 @@ local function GetDB()
     if db.scale == nil then db.scale = 1 end
     if db.tab == nil then db.tab = "character" end
     if db.collapsed == nil then db.collapsed = {} end
-    if not db.statsExpanded1310 then
-        db.collapsed = {}
-        db.statsExpanded1310 = true
-    end
     if db.useEquipmentManager == nil then
         db.useEquipmentManager = false
     end
@@ -848,20 +844,8 @@ local function BuildStats()
     local primary = Section("Primary Attributes")
     local names = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
     for i = 1, 5 do
-        local base, effective, posBuff, negBuff =
-            Call(UnitStat, "player", i)
-        if effective then
-            local bonus = (posBuff or 0) + (negBuff or 0)
-            if bonus ~= 0 then
-                Row(primary, names[i], Num(effective) .. " (" ..
-                    Num(base) .. (bonus > 0 and "+" or "") ..
-                    Num(bonus) .. ")")
-            else
-                Row(primary, names[i], Num(effective))
-            end
-        else
-            Row(primary, names[i], "-")
-        end
+        local _, effective = Call(UnitStat, "player", i)
+        Row(primary, names[i], Num(effective))
     end
 
     local melee = Section("Melee")
@@ -959,14 +943,11 @@ local function GetStatRow(index)
     row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
     row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.label:SetPoint("LEFT", 8, 0)
-    row.label:SetWidth(116)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
     row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     row.value:SetPoint("RIGHT", -8, 0)
-    row.value:SetWidth(80)
     row.value:SetJustifyH("RIGHT")
-    row.value:SetWordWrap(false)
     row.arrow = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     row.arrow:SetPoint("RIGHT", -8, 0)
     statRows[index] = row
