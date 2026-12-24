@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.3
+Version: 1.3.5
 
 ## Install
 
@@ -25,7 +25,9 @@ Version: 1.3.3
 - Equipment columns left and right of the model, weapons below,
   quality borders, stack counts, durability %, cooldown spiral.
 - 3D model: drag to rotate, mouse wheel or magnifier buttons to zoom,
-  arrow buttons to rotate and circular arrow to reset. The five gold
+  arrow buttons to rotate and circular arrow to reset. Hold a
+  magnifier or arrow button down to keep zooming/rotating
+  continuously; reset is a single click. The five gold
   FontAwesome buttons sit in a centered row under the class/level
   line (icons in `media/`).
 - Small gold swap arrows beside every equipment slot (right side
@@ -37,12 +39,17 @@ Version: 1.3.3
   **Alt+click** an equipped item opens the same swap list, and
   holding **Alt** while hovering an equipped item highlights
   all the swap arrows.
-- Right-clicking an equipped item does nothing, so gear never
+- Right-clicking a trinket uses it (secure button, works in
+  combat, cooldown spiral on the slot). Right-clicking any
+  other equipped item does nothing, so gear never
   drops into your bags by accident. Unequip by dragging the
   item to your bags, or swap it with the slot arrows /
   Alt+click. Drag items on/off slots, Shift-click to link,
   Ctrl-click for the dressing room. Equipment changes are
-  blocked in combat with a chat message.
+  blocked in combat with a chat message. Because the trinket
+  buttons are secure, opening/closing/moving the window
+  during combat is queued until combat ends (pressing C
+  again cancels a queued open).
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
   armor), Primary Attributes, Melee, Ranged, Spell, Defense and

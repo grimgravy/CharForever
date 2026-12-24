@@ -1,9 +1,9 @@
--- CharForever 1.3.3
+-- CharForever 1.3.5
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.3"
+local VERSION = "1.3.5"
 local ADDON = "CharForever"
 
 local frame
@@ -22,6 +22,8 @@ local zoom = 0.45
 local draggingModel = false
 local lastCursorX = 0
 local originalToggleCharacter
+local pendingShowTab
+local pendingHide = false
 local dollFrame, swapMenu, swapCatcher, swapTitle, swapEmpty
 local swapRows, swapScroll, swapChild
 local swapSlot
@@ -238,8 +240,12 @@ local function RefreshEquipment()
 end
 
 local function EquipClick(button, mouseButton)
-    -- Right-click does nothing: unequip only by dragging the
-    -- item to your bags, or swap with the arrows / Alt+click.
+    -- Right-click does nothing here: unequip only by dragging
+    -- the item to your bags, or swap with the arrows /
+    -- Alt+click. Trinket slots (13/14) are secure buttons
+    -- whose right-click uses the trinket (see
+    -- CreateEquipButton); UseInventoryItem is protected, so
+    -- calling it from addon code would be blocked.
     if mouseButton == "RightButton" then
         return
     end
@@ -567,7 +573,27 @@ local function CreateSwapArrow(parent, slot, x, y, side)
 end
 
 local function CreateEquipButton(parent, slot, x, y)
-    local button = CreateFrame("Button", nil, parent)
+    -- Trinket slots are secure action buttons: right-click
+    -- uses the equipped trinket through the secure handler
+    -- (type2="item" + slot attribute, no bag, so the secure
+    -- code calls UseInventoryItem(slot)), which works in
+    -- combat and never triggers a blocked-action error.
+    -- Every other slot is a plain button and right-click
+    -- does nothing. Because the window then contains secure
+    -- buttons, showing/hiding/moving it is deferred while
+    -- in combat (see ToggleCharForever).
+    local isTrinket = (slot == 13 or slot == 14)
+    local button
+    if isTrinket then
+        button = CreateFrame("Button",
+            "CharForeverTrinketSlot" .. slot, parent,
+            "SecureActionButtonTemplate")
+        button:SetAttribute("type1", nil)
+        button:SetAttribute("type2", "item")
+        button:SetAttribute("slot", slot)
+    else
+        button = CreateFrame("Button", nil, parent)
+    end
     button.slot = slot
     button:SetWidth(38)
     button:SetHeight(38)
@@ -580,7 +606,7 @@ local function CreateEquipButton(parent, slot, x, y)
     })
     button:SetBackdropColor(0.08, 0.06, 0.04, 1)
     button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
-    button:RegisterForClicks("LeftButtonUp")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
 
     button.empty = button:CreateTexture(nil, "BACKGROUND")
@@ -610,7 +636,7 @@ local function CreateEquipButton(parent, slot, x, y)
     highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
     highlight:SetBlendMode("ADD")
 
-    button:SetScript("OnClick", function(self, mouseButton)
+    local function EquipButtonClick(self, mouseButton)
         -- Alt+click an equipped item opens the same swap
         -- list as its arrow.
         if mouseButton == "LeftButton" and IsAltKeyDown() and
@@ -620,7 +646,15 @@ local function CreateEquipButton(parent, slot, x, y)
             return
         end
         EquipClick(self, mouseButton)
-    end)
+    end
+    if isTrinket then
+        -- Do not override OnClick: it belongs to the secure
+        -- template (right-click trinket use). Left-click
+        -- handling runs in PreClick.
+        button:SetScript("PreClick", EquipButtonClick)
+    else
+        button:SetScript("OnClick", EquipButtonClick)
+    end
     button:SetScript("OnDragStart", function(self)
         if not InCombatLockdown() and not IsAltKeyDown() then
             PickupInventoryItem(self.slot)
@@ -641,6 +675,11 @@ local function CreateEquipButton(parent, slot, x, y)
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
                 "Alt+click to swap this item", 0.5, 0.5, 0.5)
+            if self.slot == 13 or self.slot == 14 then
+                GameTooltip:AddLine(
+                    "Right-click to use this trinket",
+                    0.5, 0.5, 0.5)
+            end
             GameTooltip:AddLine(
                 "Drag to your bags to unequip", 0.5, 0.5, 0.5)
         else
@@ -1786,7 +1825,33 @@ local function CreateSetButton(parent, text, x, y, width, onClick)
     label:SetTextColor(1, 0.82, 0.25)
     label:SetText(text)
     button.label = label
-    button:SetScript("OnClick", onClick)
+    if holdToRepeat then
+        -- Hold to repeat: one step on press, then continuous
+        -- rotation/zoom while the mouse stays down.
+        button:SetScript("OnMouseDown", function(self, mouseButton)
+            if mouseButton == "LeftButton" then
+                self.holding = true
+                self.holdTime = 0
+                onClick()
+            end
+        end)
+        button:SetScript("OnMouseUp", function(self)
+            self.holding = false
+        end)
+        button:SetScript("OnUpdate", function(self, elapsed)
+            if self.holding then
+                self.holdTime = (self.holdTime or 0) + elapsed
+                if self.holdTime > 0.25 then
+                    onClick(elapsed)
+                end
+            end
+        end)
+        button:SetScript("OnHide", function(self)
+            self.holding = false
+        end)
+    else
+        button:SetScript("OnClick", onClick)
+    end
     button:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
     end)
@@ -2813,7 +2878,7 @@ end
 
 local MEDIA = "Interface\\AddOns\\CharForever\\media\\"
 
-local function CreateModelButton(parent, icon, x, y, onClick, tooltip)
+local function CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
     local button = CreateFrame("Button", nil, parent)
     button:SetWidth(26)
     button:SetHeight(22)
@@ -2831,7 +2896,33 @@ local function CreateModelButton(parent, icon, x, y, onClick, tooltip)
     texture:SetHeight(16)
     texture:SetPoint("CENTER", 0, 0)
     texture:SetTexture(MEDIA .. icon)
-    button:SetScript("OnClick", onClick)
+    if holdToRepeat then
+        -- Hold to repeat: one step on press, then continuous
+        -- rotation/zoom while the mouse stays down.
+        button:SetScript("OnMouseDown", function(self, mouseButton)
+            if mouseButton == "LeftButton" then
+                self.holding = true
+                self.holdTime = 0
+                onClick()
+            end
+        end)
+        button:SetScript("OnMouseUp", function(self)
+            self.holding = false
+        end)
+        button:SetScript("OnUpdate", function(self, elapsed)
+            if self.holding then
+                self.holdTime = (self.holdTime or 0) + elapsed
+                if self.holdTime > 0.25 then
+                    onClick(elapsed)
+                end
+            end
+        end)
+        button:SetScript("OnHide", function(self)
+            self.holding = false
+        end)
+    else
+        button:SetScript("OnClick", onClick)
+    end
     button:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -2839,6 +2930,7 @@ local function CreateModelButton(parent, icon, x, y, onClick, tooltip)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function(self)
+        self.holding = false
         self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
         GameTooltip:Hide()
     end)
@@ -2874,6 +2966,26 @@ local function CreateTabButton(parent, key, icon, x, tooltip)
     return button
 end
 
+-- The window contains secure trinket buttons, so it cannot
+-- be shown, hidden or moved by addon code during combat.
+-- Requests made in combat are queued and applied on
+-- PLAYER_REGEN_ENABLED.
+local function HideCharForever()
+    if not frame then return end
+    if InCombatLockdown() then
+        if pendingHide then
+            pendingHide = false
+            Print("CharForever will stay open.")
+        else
+            pendingHide = true
+            Print("CharForever will close when combat ends.")
+        end
+        return
+    end
+    pendingHide = false
+    frame:Hide()
+end
+
 local function CreateMainFrame()
     frame = CreateFrame("Frame", "CharForeverFrame", UIParent)
     frame:SetWidth(700)
@@ -2883,10 +2995,14 @@ local function CreateMainFrame()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    frame:SetScript("OnDragStart", function(self)
+        if not InCombatLockdown() then self:StartMoving() end
+    end)
     frame:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        SavePosition()
+        if not InCombatLockdown() then
+            self:StopMovingOrSizing()
+            SavePosition()
+        end
     end)
     ApplyWindowSkin(frame)
     frame:Hide()
@@ -2920,7 +3036,7 @@ local function CreateMainFrame()
     versionText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     versionText:SetPoint("LEFT", titleText, "RIGHT", 8, -2)
 
-    CreateCloseButton(frame, function() frame:Hide() end)
+    CreateCloseButton(frame, HideCharForever)
 
     -- Left: paperdoll + model.
     local doll = CreateFrame("Frame", nil, frame)
@@ -2978,22 +3094,22 @@ local function CreateMainFrame()
     -- Centered row under the class/level line, like Forever.
     -- Five 26px buttons with 4px gaps span x 175-321 in the doll,
     -- centered on the subtitle above.
-    CreateModelButton(doll, "zoomin", 175, -6, function()
-        zoom = math.min(0.8, zoom + 0.15)
+    CreateModelButton(doll, "zoomin", 175, -6, function(elapsed)
+        zoom = math.min(0.8, zoom + (elapsed and elapsed * 0.9 or 0.15))
         model:SetPosition(zoom, 0, -0.05)
-    end, "Zoom in")
-    CreateModelButton(doll, "zoomout", 205, -6, function()
-        zoom = math.max(-1.2, zoom - 0.15)
+    end, "Zoom in (hold)", true)
+    CreateModelButton(doll, "zoomout", 205, -6, function(elapsed)
+        zoom = math.max(-1.2, zoom - (elapsed and elapsed * 0.9 or 0.15))
         model:SetPosition(zoom, 0, -0.05)
-    end, "Zoom out")
-    CreateModelButton(doll, "rotleft", 235, -6, function()
-        rotation = rotation - 0.35
+    end, "Zoom out (hold)", true)
+    CreateModelButton(doll, "rotleft", 235, -6, function(elapsed)
+        rotation = rotation - (elapsed and elapsed * 2.0 or 0.35)
         model:SetRotation(rotation)
-    end, "Rotate left")
-    CreateModelButton(doll, "rotright", 265, -6, function()
-        rotation = rotation + 0.35
+    end, "Rotate left (hold)", true)
+    CreateModelButton(doll, "rotright", 265, -6, function(elapsed)
+        rotation = rotation + (elapsed and elapsed * 2.0 or 0.35)
         model:SetRotation(rotation)
-    end, "Rotate right")
+    end, "Rotate right (hold)", true)
     CreateModelButton(doll, "reset", 295, -6, function()
         rotation, zoom = 0, 0.45
         RefreshModel()
@@ -3028,7 +3144,10 @@ local function CreateMainFrame()
     panels.sets = CreateSetsPanel(frame)
     panels.titles = CreateTitlesPanel(frame)
 
-    frame:SetScript("OnHide", function() CloseSwapMenu() end)
+    frame:SetScript("OnHide", function()
+        pendingHide = false
+        CloseSwapMenu()
+    end)
     frame:SetScript("OnShow", function()
         SetPortraitTexture(frame.portrait, "player")
         RefreshModel()
@@ -3037,9 +3156,27 @@ local function CreateMainFrame()
 end
 
 local function ToggleCharForever(tab)
+    if InCombatLockdown() then
+        if frame and frame:IsShown() and
+            (not tab or tab == currentTab) then
+            HideCharForever()
+        elseif frame and frame:IsShown() then
+            -- Already open: switching tabs only shows/hides
+            -- plain panels, which is allowed in combat.
+            if tab then SelectTab(tab) end
+        elseif pendingShowTab ~= nil then
+            pendingShowTab = nil
+            Print("CharForever will stay closed.")
+        else
+            pendingShowTab = tab or ""
+            Print("CharForever will open when combat ends.")
+        end
+        return
+    end
+    pendingShowTab = nil
     if not frame then CreateMainFrame() end
     if frame:IsShown() and (not tab or tab == currentTab) then
-        frame:Hide()
+        HideCharForever()
     else
         RestorePosition()
         frame:Show()
@@ -3068,6 +3205,9 @@ eventFrame:RegisterEvent("UPDATE_FACTION")
 eventFrame:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
 eventFrame:RegisterEvent("PLAYER_PORTRAIT_UPDATE")
 eventFrame:RegisterEvent("BAG_UPDATE")
+eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "BAG_UPDATE_COOLDOWN")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "EQUIPMENT_SETS_CHANGED")
 pcall(eventFrame.RegisterEvent, eventFrame,
@@ -3080,6 +3220,20 @@ pcall(eventFrame.RegisterEvent, eventFrame,
     "MODIFIER_STATE_CHANGED")
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
+    if event == "PLAYER_REGEN_ENABLED" then
+        if pendingHide then
+            HideCharForever()
+        elseif pendingShowTab ~= nil then
+            local tab = pendingShowTab
+            pendingShowTab = nil
+            ToggleCharForever(tab ~= "" and tab or nil)
+        end
+        return
+    end
+    if event == "BAG_UPDATE_COOLDOWN" then
+        if frame and frame:IsShown() then RefreshEquipment() end
+        return
+    end
     if event == "MODIFIER_STATE_CHANGED" then
         -- Pressing/releasing Alt while hovering an equipped
         -- item lights/dims the swap arrows and refreshes
@@ -3148,13 +3302,17 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         local db = GetDB()
         db.point, db.relPoint, db.x, db.y = nil, nil, nil, nil
         db.scale = 1
-        if frame then RestorePosition() end
+        if frame and not InCombatLockdown() then
+            RestorePosition()
+        end
         Print("Position and scale reset.")
     elseif string.sub(msg, 1, 5) == "scale" then
         local value = tonumber(string.sub(msg, 7))
         if value and value >= 0.5 and value <= 1.5 then
             GetDB().scale = value
-            if frame then frame:SetScale(value) end
+            if frame and not InCombatLockdown() then
+                frame:SetScale(value)
+            end
             Print("Scale set to " .. value .. ".")
         else
             Print("Usage: /charforever scale 0.5-1.5")
