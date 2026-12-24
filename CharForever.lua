@@ -1,9 +1,9 @@
--- CharForever 1.3.13
+-- CharForever 1.3.14
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus simple Reputation and Currency tabs.
 
-local VERSION = "1.3.13"
+local VERSION = "1.3.14"
 local ADDON = "CharForever"
 
 local frame
@@ -585,6 +585,111 @@ local function CreateSwapArrow(parent, slot, x, y, side)
     return arrow
 end
 
+
+-- Stat difference between a candidate item and the equipped one,
+-- shown under the comparison tooltip while holding Alt.
+local STAT_NAMES = {
+    ITEM_MOD_STRENGTH_SHORT = "Strength",
+    ITEM_MOD_AGILITY_SHORT = "Agility",
+    ITEM_MOD_STAMINA_SHORT = "Stamina",
+    ITEM_MOD_INTELLECT_SHORT = "Intellect",
+    ITEM_MOD_SPIRIT_SHORT = "Spirit",
+    ITEM_MOD_ARMOR = "Armor",
+    ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = "Defense Rating",
+    ITEM_MOD_DODGE_RATING_SHORT = "Dodge Rating",
+    ITEM_MOD_PARRY_RATING_SHORT = "Parry Rating",
+    ITEM_MOD_BLOCK_RATING_SHORT = "Block Rating",
+    ITEM_MOD_BLOCK_VALUE_SHORT = "Block Value",
+    ITEM_MOD_HIT_RATING_SHORT = "Hit Rating",
+    ITEM_MOD_CRIT_RATING_SHORT = "Crit Rating",
+    ITEM_MOD_HASTE_RATING_SHORT = "Haste Rating",
+    ITEM_MOD_EXPERTISE_RATING_SHORT = "Expertise Rating",
+    ITEM_MOD_ATTACK_POWER_SHORT = "Attack Power",
+    ITEM_MOD_SPELL_POWER_SHORT = "Spell Power",
+    ITEM_MOD_MANA_REGENERATION_SHORT = "Mana Regen",
+    ITEM_MOD_HEALTH_REGENERATION_SHORT = "Health Regen",
+    ITEM_MOD_RESILIENCE_RATING_SHORT = "Resilience",
+    ITEM_MOD_ARMOR_PENETRATION_RATING_SHORT = "Armor Penetration",
+    ITEM_MOD_SPELL_PENETRATION_SHORT = "Spell Penetration",
+}
+local function AddStatDiffLines(tip, newLink, equippedLink)
+    if type(GetItemStats) ~= "function" then return end
+    local okNew, newStats = pcall(GetItemStats, newLink)
+    local okOld, oldStats = pcall(GetItemStats, equippedLink)
+    if not okNew or type(newStats) ~= "table" then return end
+    if not okOld or type(oldStats) ~= "table" then oldStats = {} end
+    local keys, seen = {}, {}
+    for key in pairs(newStats) do seen[key] = true; keys[#keys + 1] = key end
+    for key in pairs(oldStats) do
+        if not seen[key] then keys[#keys + 1] = key end
+    end
+    table.sort(keys)
+    local lines = {}
+    for _, key in ipairs(keys) do
+        local diff = (newStats[key] or 0) - (oldStats[key] or 0)
+        if diff ~= 0 then
+            local name = STAT_NAMES[key] or _G[key] or key
+            lines[#lines + 1] = { diff = diff, name = name }
+        end
+    end
+    if #lines == 0 then return end
+    tip:AddLine(" ")
+    tip:AddLine("Stat change if equipped:", 1, 0.82, 0.25)
+    for _, line in ipairs(lines) do
+        local sign = line.diff > 0 and "+" or ""
+        if line.diff > 0 then
+            tip:AddLine(sign .. line.diff .. " " .. line.name, 0.2, 1, 0.2)
+        else
+            tip:AddLine(sign .. line.diff .. " " .. line.name, 1, 0.25, 0.25)
+        end
+    end
+end
+
+local COMPARE_EQUIP_SLOTS = {
+    INVTYPE_HEAD = {1}, INVTYPE_NECK = {2}, INVTYPE_SHOULDER = {3},
+    INVTYPE_BODY = {4}, INVTYPE_CHEST = {5}, INVTYPE_ROBE = {5},
+    INVTYPE_WAIST = {6}, INVTYPE_LEGS = {7}, INVTYPE_FEET = {8},
+    INVTYPE_WRIST = {9}, INVTYPE_HAND = {10},
+    INVTYPE_FINGER = {11, 12}, INVTYPE_TRINKET = {13, 14},
+    INVTYPE_CLOAK = {15}, INVTYPE_WEAPON = {16, 17},
+    INVTYPE_SHIELD = {17}, INVTYPE_2HWEAPON = {16},
+    INVTYPE_WEAPONMAINHAND = {16}, INVTYPE_WEAPONOFFHAND = {17},
+    INVTYPE_HOLDABLE = {17}, INVTYPE_RANGED = {18},
+    INVTYPE_RANGEDRIGHT = {18}, INVTYPE_THROWN = {18},
+    INVTYPE_RELIC = {18}, INVTYPE_TABARD = {19},
+}
+-- Best alternative for an equipment slot sitting in the bags
+-- (highest item level, then quality), for Alt comparison.
+local function BestBagItemForSlot(slot)
+    local bestLink, bestLevel, bestQuality
+    for bag = 0, 4 do
+        for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
+            local link = GetContainerItemLink(bag, bagSlot)
+            if link then
+                local _, _, quality, itemLevel, _, _, _, _, equipLoc =
+                    GetItemInfo(link)
+                local slots = equipLoc and COMPARE_EQUIP_SLOTS[equipLoc]
+                if slots then
+                    for _, invSlot in ipairs(slots) do
+                        if invSlot == slot then
+                            itemLevel = itemLevel or 0
+                            quality = quality or 0
+                            if not bestLink or itemLevel > bestLevel or
+                                (itemLevel == bestLevel and
+                                 quality > bestQuality) then
+                                bestLink = link
+                                bestLevel = itemLevel
+                                bestQuality = quality
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestLink
+end
+
 local function CreateEquipButton(parent, slot, x, y)
     -- Trinket slots are secure action buttons: right-click
     -- uses the equipped trinket through the secure handler
@@ -687,7 +792,7 @@ local function CreateEquipButton(parent, slot, x, y)
         if GetInventoryItemTexture("player", self.slot) then
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
-                "Alt+click to swap this item", 0.5, 0.5, 0.5)
+                "Alt+click to swap, hold Alt to compare", 0.5, 0.5, 0.5)
             if self.slot == 13 or self.slot == 14 then
                 GameTooltip:AddLine(
                     "Right-click to use this trinket",
@@ -701,15 +806,31 @@ local function CreateEquipButton(parent, slot, x, y)
                 "Alt+click to equip from your bags", 0.5, 0.5, 0.5)
         end
         GameTooltip:Show()
-        -- Alt hover: if holding a bag item on cursor, compare it
+        -- Alt hover comparison, like the default sheet: the item
+        -- on the cursor if there is one, otherwise the best
+        -- alternative for this slot from the bags, with the stat
+        -- change versus the equipped item.
         if IsAltKeyDown() and ShoppingTooltip1 then
             local kind, _, cursorLink = GetCursorInfo()
+            local compareLink, compareLabel
             if kind == "item" and cursorLink then
+                compareLink, compareLabel = cursorLink, "On Cursor"
+            else
+                compareLink = BestBagItemForSlot(self.slot)
+                compareLabel = "In Your Bags"
+            end
+            local equippedLink =
+                GetInventoryItemLink("player", self.slot)
+            if compareLink and compareLink ~= equippedLink then
                 ShoppingTooltip1:SetOwner(GameTooltip, "ANCHOR_NONE")
                 ShoppingTooltip1:SetPoint("TOPLEFT", GameTooltip,
                     "TOPRIGHT", 4, 0)
-                ShoppingTooltip1:SetHyperlink(cursorLink)
-                ShoppingTooltip1:AddLine("On Cursor", 0.5, 0.5, 0.5)
+                ShoppingTooltip1:SetHyperlink(compareLink)
+                ShoppingTooltip1:AddLine(compareLabel, 0.5, 0.5, 0.5)
+                if equippedLink then
+                    AddStatDiffLines(ShoppingTooltip1, compareLink,
+                        equippedLink)
+                end
                 ShoppingTooltip1:Show()
             else
                 ShoppingTooltip1:Hide()

@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.3.13
+Version: 1.3.14
 
 ## Install
 
@@ -42,7 +42,9 @@ Version: 1.3.13
   or press Esc to close. In combat only weapon swaps are allowed.
   **Alt+click** an equipped item opens the same swap list, and
   holding **Alt** while hovering an equipped item highlights
-  all the swap arrows.
+  all the swap arrows and shows a comparison tooltip (the item
+  on your cursor, or the best alternative for that slot from
+  your bags) with the stat change versus the equipped item.
 - Right-clicking a trinket uses it (secure button, works in
   combat, cooldown spiral on the slot). Right-clicking any
   other equipped item does nothing, so gear never
