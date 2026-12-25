@@ -1,10 +1,10 @@
--- CharForever 1.4.14
+-- CharForever 1.4.15
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.14"
+local VERSION = "1.4.15"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -208,12 +208,12 @@ end
 -- leaves the overlays at the old spot until combat ends
 -- (they re-sync on PLAYER_REGEN_ENABLED).
 function F.SyncSecureUseButtons()
-    -- The full-width Reputation view covers the paperdoll, so
-    -- the trinket/tabard overlays fade out (and, out of
-    -- combat, lose mouse/hit rect) while it is open instead
-    -- of floating clickable over the faction list.
-    local dollCovered = currentTab == "reputation" and
-        F.GetDB().sidePanelOpen
+    -- The full-width Reputation and Skills views cover the
+    -- paperdoll, so the trinket/tabard overlays fade out
+    -- (and, out of combat, lose mouse/hit rect) while either
+    -- is open instead of floating clickable over the list.
+    local dollCovered = (currentTab == "reputation" or
+        currentTab == "skills") and F.GetDB().sidePanelOpen
     local open = frame and frame:IsShown() and not dollCovered
     local lockdown = InCombatLockdown()
     for _, button in pairs(secureUseButtons) do
@@ -3887,18 +3887,18 @@ function F.RefreshAll()
     end
 end
 
--- The full-width Reputation view replaces the paperdoll:
--- hide the doll (model, equipment slots, swap arrows) and
--- the model button row while it is open, instead of merely
--- covering them with a translucent panel -- the model and
--- item icons bled through the faction list. Title/class
--- are children of the window anchored to the doll, so they
--- stay visible in the header. Plain frames only; the
--- secure use overlays already fade/disable via
+-- The full-width Reputation and Skills views replace the
+-- paperdoll: hide the doll (model, equipment slots, swap
+-- arrows) and the model button row while either is open,
+-- instead of merely covering them with a translucent panel
+-- -- the model and item icons bled through the list.
+-- Title/class are children of the window anchored to the
+-- doll, so they stay visible in the header. Plain frames
+-- only; the secure use overlays already fade/disable via
 -- SyncSecureUseButtons.
 function F.UpdatePaperdollVisibility()
-    local covered = currentTab == "reputation" and
-        F.GetDB().sidePanelOpen
+    local covered = (currentTab == "reputation" or
+        currentTab == "skills") and F.GetDB().sidePanelOpen
     if dollFrame then
         if covered then dollFrame:Hide() else dollFrame:Show() end
     end
@@ -3922,7 +3922,7 @@ function F.SelectTab(tab, keepSidePanel)
             F.ApplySidePanel(true)
         end
     end
-    if tab == "reputation" then
+    if tab == "reputation" or tab == "skills" then
         if F.CloseSwapMenu then F.CloseSwapMenu() end
         if F.HideAltBagButton then F.HideAltBagButton(true) end
     end
@@ -5081,15 +5081,16 @@ end
 -- Skills / Pets --------------------------------------------
 -- Skills lists every skill line from the default Skills tab
 -- (professions, secondary skills, weapon skills, class skills
--- and languages) with rank, progress bar and expandable
--- headers. Pets & Mounts are separate sections (toggle at
+-- and languages) in the reference layout: grouped list with
+-- rank pills on the left, selected skill detail on the
+-- right. Pets & Mounts are separate sections (toggle at
 -- the top of the tab), each with a visual preview of the
 -- selected companion/mount above its icon grid: click an
 -- icon to summon/dismiss, drag to put it on an action bar.
 -- All 3.3.5 APIs are guarded.
 
 local skillRows = {}
-local skillsChild, skillsSummaryText
+local skillsChild
 local petButtons, petHeaders = {}, {}
 local petsChild, petsSummaryText
 
@@ -5172,48 +5173,74 @@ end
 function F.GetSkillRow(index)
     if skillRows[index] then return skillRows[index] end
     local row = CreateFrame("Button", nil, skillsChild)
-    row:SetWidth(212)
-    row:SetHeight(36)
-    row.bg = row:CreateTexture(nil, "BACKGROUND")
-    row.bg:SetAllPoints(row)
-    row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row:SetWidth(368)
+    row:SetHeight(32)
+    row:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
     row.label = row:CreateFontString(nil, "OVERLAY",
         "GameFontNormal")
-    row.label:SetPoint("TOPLEFT", 8, -3)
-    row.label:SetWidth(138)
-    row.label:SetHeight(16)
+    row.label:SetPoint("LEFT", row, "LEFT", 18, 0)
+    row.label:SetWidth(190)
+    row.label:SetHeight(18)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
-    row.value = row:CreateFontString(nil, "OVERLAY",
+
+    -- Rank pill on the right of the row, like the reference
+    -- window: dark track, blue fill for progress toward the
+    -- max rank, "rank / max" centered over it.
+    row.pill = CreateFrame("Frame", nil, row)
+    row.pill:SetWidth(150)
+    row.pill:SetHeight(20)
+    row.pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    row.pill:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    row.pill:SetBackdropColor(0.02, 0.02, 0.02, 1)
+    row.pill:SetBackdropBorderColor(0.45, 0.42, 0.36, 1)
+    row.pillFill = row.pill:CreateTexture(nil, "ARTWORK")
+    row.pillFill:SetPoint("TOPLEFT", row.pill, "TOPLEFT", 2, -2)
+    row.pillFill:SetHeight(16)
+    row.pillFill:SetWidth(1)
+    row.pillFill:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    row.pillText = row.pill:CreateFontString(nil, "OVERLAY",
         "GameFontHighlightSmall")
-    row.value:SetPoint("TOPRIGHT", -6, -4)
-    row.value:SetWidth(58)
-    row.value:SetHeight(14)
-    row.value:SetJustifyH("RIGHT")
-    row.value:SetWordWrap(false)
-    row.detail = row:CreateFontString(nil, "OVERLAY",
-        "GameFontHighlightSmall")
-    row.detail:SetPoint("TOPLEFT", 8, -19)
-    row.detail:SetWidth(196)
-    row.detail:SetHeight(12)
-    row.detail:SetJustifyH("LEFT")
-    row.detail:SetWordWrap(false)
-    row.detail:SetTextColor(0.78, 0.72, 0.58)
-    row.barBg = row:CreateTexture(nil, "ARTWORK")
-    row.barBg:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 8, 3)
-    row.barBg:SetWidth(196)
-    row.barBg:SetHeight(4)
-    row.barBg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
-    row.barBg:SetVertexColor(0.02, 0.02, 0.02, 1)
-    row.bar = row:CreateTexture(nil, "OVERLAY")
-    row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 8, 3)
-    row.bar:SetWidth(1)
-    row.bar:SetHeight(4)
-    row.bar:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.pillText:SetPoint("CENTER", row.pill, "CENTER", 0, 0)
+    row.pillText:SetJustifyH("CENTER")
+    row.pillText:SetShadowColor(0, 0, 0, 1)
+    row.pillText:SetShadowOffset(1, -1)
+
+    -- Expand/collapse control for group headers, at the far
+    -- right like the reference window.
+    row.plus = CreateFrame("Button", nil, row)
+    row.plus:SetWidth(24)
+    row.plus:SetHeight(24)
+    row.plus:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    row.plusText = row.plus:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    row.plusText:SetPoint("CENTER", row.plus, "CENTER", 0, 1)
+    row.plusText:SetTextColor(1, 0.82, 0.25)
+    row.plus:SetScript("OnClick", function(self)
+        local owner = self:GetParent()
+        if owner.skillIndex then
+            F.ToggleSkillHeader(owner.skillIndex,
+                owner.isExpanded)
+        end
+    end)
+
     row:SetScript("OnEnter", function(self)
-        self.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+        if not self.isSelected and not self.isHeader then
+            self:SetBackdropColor(0.14, 0.11, 0.07, 1)
+        end
         if self.tooltipTitle then
-            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(self.tooltipTitle, 1, 0.82, 0.25)
             if self.tooltipText and self.tooltipText ~= "" then
                 GameTooltip:AddLine(self.tooltipText, 1, 1, 1, true)
@@ -5222,23 +5249,133 @@ function F.GetSkillRow(index)
         end
     end)
     row:SetScript("OnLeave", function(self)
+        if self.baseColor then
+            self:SetBackdropColor(self.baseColor[1],
+                self.baseColor[2], self.baseColor[3],
+                self.baseColor[4])
+        end
         if GameTooltip:GetOwner() == self then
             GameTooltip:Hide()
         end
-        if F.RefreshSkills then F.RefreshSkills() end
     end)
     skillRows[index] = row
     return row
 end
 
+function F.ToggleSkillHeader(index, expanded)
+    if expanded then
+        if type(CollapseSkillHeader) == "function" then
+            pcall(CollapseSkillHeader, index)
+        end
+    elseif type(ExpandSkillHeader) == "function" then
+        pcall(ExpandSkillHeader, index)
+    end
+    F.RefreshSkills()
+end
+
+function F.SelectSkill(entry)
+    if not entry then return end
+    F.selectedSkillIndex = entry.index
+    F.selectedSkillName = entry.name
+    F.selectedSkillHeader = entry.header
+    local db = F.GetDB()
+    db.skillName = entry.name
+    db.skillHeader = entry.header
+    F.RefreshSkills()
+end
+
+function F.UpdateSkillDetail(entry, total, maxed)
+    local detail = F.skillDetail
+    if not detail then return end
+    F.skillDetailEntry = entry
+    if detail.summary then
+        if total and total > 0 then
+            detail.summary:SetText(total .. " skills - " ..
+                maxed .. " maxed")
+        else
+            detail.summary:SetText("")
+        end
+    end
+    if not entry then
+        detail.name:SetText("Skills")
+        detail.rank:SetText("")
+        detail.barFill:Hide()
+        detail.barText:SetText("")
+        detail.description:SetText(
+            "Select a skill on the left.")
+        detail.breakdown:SetText("")
+        return
+    end
+
+    detail.name:SetText(entry.name or "")
+    local rankTitle = F.SkillRankTitle(entry.maxRank,
+        entry.header)
+    local rankLine = rankTitle or entry.header or ""
+    if entry.isMaxed then
+        rankLine = rankLine ~= "" and (rankLine .. " - Maxed")
+            or "Maxed"
+    end
+    detail.rank:SetText(rankLine)
+
+    local fraction = 0
+    if entry.maxRank > 0 then
+        fraction = entry.effective / entry.maxRank
+        if fraction < 0 then fraction = 0 end
+        if fraction > 1 then fraction = 1 end
+    end
+    if fraction > 0 then
+        detail.barFill:SetWidth(math.max(1, 212 * fraction))
+        if entry.isMaxed then
+            detail.barFill:SetVertexColor(0.20, 0.85, 0.25, 1)
+        else
+            detail.barFill:SetVertexColor(0.10, 0.35, 0.95, 1)
+        end
+        detail.barFill:Show()
+    else
+        detail.barFill:Hide()
+    end
+    if entry.maxRank > 0 then
+        detail.barText:SetText(entry.effective .. " / " ..
+            entry.maxRank)
+    else
+        detail.barText:SetText(tostring(entry.effective))
+    end
+    if entry.bonus > 0 then
+        detail.barText:SetTextColor(0.2, 1, 0.2)
+    elseif entry.bonus < 0 then
+        detail.barText:SetTextColor(1, 0.25, 0.25)
+    elseif entry.isMaxed then
+        detail.barText:SetTextColor(1, 0.82, 0.25)
+    else
+        detail.barText:SetTextColor(1, 1, 1)
+    end
+
+    local description = entry.description
+    if not description or description == "" then
+        description = "No description available."
+    end
+    detail.description:SetText(description)
+
+    if entry.bonus ~= 0 then
+        detail.breakdown:SetText("Base " .. entry.rank ..
+            ", bonus " .. (entry.bonus > 0 and "+" or "") ..
+            entry.bonus)
+    elseif entry.maxRank > 0 and not entry.isMaxed then
+        detail.breakdown:SetText(math.floor(fraction * 100) ..
+            "% toward max rank")
+    else
+        detail.breakdown:SetText("")
+    end
+end
+
 F.RefreshSkills = function()
-    if not skillsChild then return end
+    if not skillsChild or not F.skillDetail then return end
     if type(GetNumSkillLines) ~= "function" or
         type(GetSkillLineInfo) ~= "function" then
-        if skillsSummaryText then
-            skillsSummaryText:SetText("Skills are not available " ..
-                "on this client.")
-        end
+        for i = 1, #skillRows do skillRows[i]:Hide() end
+        F.UpdateSkillDetail(nil, 0, 0)
+        F.skillDetail.description:SetText(
+            "Skills are not available on this client.")
         return
     end
     local okCount, numLines = pcall(GetNumSkillLines)
@@ -5246,42 +5383,22 @@ F.RefreshSkills = function()
     if not numLines or numLines < 0 then numLines = 0 end
     if numLines > 300 then numLines = 300 end
 
-    local y, index, total, maxed = -8, 0, 0, 0
+    local entries = {}
+    local total, maxed = 0, 0
     local currentHeader = ""
     for i = 1, numLines do
         local ok, name, isHeader, isExpanded, rank, tempPoints,
             modifier, maxRank, _, _, _, _, _, description =
             pcall(GetSkillLineInfo, i)
         if ok and name then
-            index = index + 1
-            local row = F.GetSkillRow(index)
-            row:ClearAllPoints()
-            row:SetPoint("TOPLEFT", skillsChild, "TOPLEFT", 6, y)
-            row.tooltipTitle = nil
-            row.tooltipText = nil
             if isHeader then
                 currentHeader = name
-                row:SetHeight(24)
-                row.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
-                row.label:SetWidth(196)
-                row.label:SetText((isExpanded and "- " or "+ ") .. name)
-                row.label:SetTextColor(1, 0.82, 0.25)
-                row.value:SetText("")
-                row.detail:SetText("")
-                row.barBg:Hide()
-                row.bar:Hide()
-                local skillIndex, expanded = i, isExpanded
-                row:SetScript("OnClick", function()
-                    if expanded then
-                        if type(CollapseSkillHeader) == "function" then
-                            pcall(CollapseSkillHeader, skillIndex)
-                        end
-                    elseif type(ExpandSkillHeader) == "function" then
-                        pcall(ExpandSkillHeader, skillIndex)
-                    end
-                    F.RefreshSkills()
-                end)
-                y = y - 25
+                entries[#entries + 1] = {
+                    index = i,
+                    name = name,
+                    isHeader = true,
+                    isExpanded = isExpanded and true or false,
+                }
             else
                 total = total + 1
                 rank = tonumber(rank) or 0
@@ -5290,96 +5407,383 @@ F.RefreshSkills = function()
                 maxRank = tonumber(maxRank) or 0
                 local bonus = tempPoints + modifier
                 local effective = rank + bonus
-                local isMaxed = maxRank > 0 and effective >= maxRank
+                local isMaxed = maxRank > 0 and
+                    effective >= maxRank
                 if isMaxed then maxed = maxed + 1 end
-
-                row:SetHeight(36)
-                row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
-                row.label:SetWidth(138)
-                row.label:SetText(name)
-                row.label:SetTextColor(0.92, 0.85, 0.65)
-                if maxRank > 0 then
-                    row.value:SetText(effective .. " / " .. maxRank)
-                else
-                    row.value:SetText(tostring(effective))
-                end
-                if bonus > 0 then
-                    row.value:SetTextColor(0.2, 1, 0.2)
-                elseif bonus < 0 then
-                    row.value:SetTextColor(1, 0.25, 0.25)
-                elseif isMaxed then
-                    row.value:SetTextColor(1, 0.82, 0.25)
-                else
-                    row.value:SetTextColor(1, 1, 1)
-                end
-
-                local detail = F.SkillRankTitle(maxRank, currentHeader)
-                if isMaxed then
-                    detail = detail and (detail .. " - Maxed") or "Maxed"
-                elseif maxRank > 0 then
-                    local pct = math.floor(effective / maxRank * 100)
-                    detail = detail and (detail .. " - " .. pct .. "%")
-                        or (pct .. "%")
-                end
-                if bonus ~= 0 then
-                    local bonusText = (bonus > 0 and "+" or "") ..
-                        bonus .. " bonus"
-                    detail = detail and (detail .. " (" .. bonusText .. ")")
-                        or bonusText
-                end
-                row.detail:SetText(detail or "")
-
-                if maxRank > 0 then
-                    local fraction = effective / maxRank
-                    if fraction < 0 then fraction = 0 end
-                    if fraction > 1 then fraction = 1 end
-                    row.barBg:Show()
-                    row.bar:SetWidth(math.max(1, 196 * fraction))
-                    if isMaxed then
-                        row.bar:SetVertexColor(0.2, 0.85, 0.25, 1)
-                    else
-                        row.bar:SetVertexColor(0.85, 0.65, 0.2, 1)
-                    end
-                    row.bar:Show()
-                else
-                    row.barBg:Hide()
-                    row.bar:Hide()
-                end
-
-                row.tooltipTitle = name .. "  " .. effective ..
-                    (maxRank > 0 and (" / " .. maxRank) or "")
-                local tip = description or ""
-                if bonus ~= 0 then
-                    local breakdown = "Base " .. rank .. ", bonus " ..
-                        (bonus > 0 and "+" or "") .. bonus
-                    tip = tip ~= "" and (tip .. "\n" .. breakdown)
-                        or breakdown
-                end
-                row.tooltipText = tip
-                row:SetScript("OnClick", nil)
-                y = y - 37
+                entries[#entries + 1] = {
+                    index = i,
+                    name = name,
+                    header = currentHeader,
+                    rank = rank,
+                    bonus = bonus,
+                    effective = effective,
+                    maxRank = maxRank,
+                    isMaxed = isMaxed,
+                    description = description,
+                }
             end
-            row:Show()
         end
     end
-    for i = index + 1, #skillRows do skillRows[i]:Hide() end
-    skillsChild:SetHeight(math.max(340, -y + 10))
-    if skillsSummaryText then
-        if total == 0 then
-            skillsSummaryText:SetText("No skills learned yet.")
+
+    -- Selection survives list shifts (collapse, new skills):
+    -- resolve by name + group among the visible rows, else
+    -- fall back to the first skill.
+    local db = F.GetDB()
+    local wantedName = F.selectedSkillName or db.skillName
+    local wantedHeader = F.selectedSkillHeader or db.skillHeader
+    local selected
+    for _, entry in ipairs(entries) do
+        if not entry.isHeader and
+            entry.index == F.selectedSkillIndex and
+            entry.name == wantedName then
+            selected = entry
+            break
+        end
+    end
+    if not selected and wantedName then
+        for _, entry in ipairs(entries) do
+            if not entry.isHeader and
+                entry.name == wantedName and
+                (not wantedHeader or
+                    entry.header == wantedHeader) then
+                selected = entry
+                break
+            end
+        end
+    end
+    if not selected then
+        for _, entry in ipairs(entries) do
+            if not entry.isHeader then
+                selected = entry
+                break
+            end
+        end
+    end
+    if selected then
+        F.selectedSkillIndex = selected.index
+        F.selectedSkillName = selected.name
+        F.selectedSkillHeader = selected.header
+        db.skillName = selected.name
+        db.skillHeader = selected.header
+    end
+
+    local y = -6
+    for position, entry in ipairs(entries) do
+        local row = F.GetSkillRow(position)
+        local isSelected = selected and not entry.isHeader and
+            entry.index == selected.index
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", skillsChild, "TOPLEFT", 3, y)
+        row.skillIndex = entry.index
+        row.isExpanded = entry.isExpanded
+        row.isHeader = entry.isHeader and true or false
+        row.isSelected = isSelected and true or false
+        row.tooltipTitle = nil
+        row.tooltipText = nil
+
+        row.label:ClearAllPoints()
+        row.label:SetPoint("LEFT", row, "LEFT",
+            entry.isHeader and 10 or 18, 0)
+        row.label:SetText(entry.name)
+        if entry.isHeader then
+            row:SetHeight(26)
+            row.label:SetWidth(320)
+            row.label:SetTextColor(1, 0.82, 0.25)
+            row.baseColor = { 0.16, 0.11, 0.06, 1 }
+            row:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+            row.plusText:SetText(entry.isExpanded and "-" or "+")
+            row.plus:Show()
+            row.pill:Hide()
+            y = y - 27
         else
-            skillsSummaryText:SetText(total .. " skills - " ..
-                maxed .. " maxed")
+            row:SetHeight(32)
+            row.label:SetWidth(190)
+            if isSelected then
+                row.baseColor = { 0.30, 0.30, 0.30, 1 }
+                row:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+                row.label:SetTextColor(1, 1, 1)
+            else
+                row.baseColor = { 0.04, 0.035, 0.025, 1 }
+                row:SetBackdropBorderColor(0.20, 0.16, 0.10, 1)
+                row.label:SetTextColor(0.92, 0.85, 0.65)
+            end
+            row.plus:Hide()
+
+            local fraction = 0
+            if entry.maxRank > 0 then
+                fraction = entry.effective / entry.maxRank
+                if fraction < 0 then fraction = 0 end
+                if fraction > 1 then fraction = 1 end
+            end
+            if fraction > 0 then
+                row.pillFill:SetWidth(
+                    math.max(1, 146 * fraction))
+                if entry.isMaxed then
+                    row.pillFill:SetVertexColor(
+                        0.20, 0.85, 0.25, 1)
+                else
+                    row.pillFill:SetVertexColor(
+                        0.10, 0.35, 0.95, 1)
+                end
+                row.pillFill:Show()
+            else
+                row.pillFill:Hide()
+            end
+            if entry.maxRank > 0 then
+                row.pillText:SetText(entry.effective .. " / " ..
+                    entry.maxRank)
+            else
+                row.pillText:SetText(tostring(entry.effective))
+            end
+            if entry.bonus > 0 then
+                row.pillText:SetTextColor(0.2, 1, 0.2)
+            elseif entry.bonus < 0 then
+                row.pillText:SetTextColor(1, 0.25, 0.25)
+            elseif entry.isMaxed then
+                row.pillText:SetTextColor(1, 0.82, 0.25)
+            else
+                row.pillText:SetTextColor(1, 1, 1)
+            end
+            row.pill:Show()
+
+            row.tooltipTitle = entry.name .. "  " ..
+                entry.effective ..
+                (entry.maxRank > 0 and
+                    (" / " .. entry.maxRank) or "")
+            local tip = entry.description or ""
+            if entry.bonus ~= 0 then
+                local breakdown = "Base " .. entry.rank ..
+                    ", bonus " ..
+                    (entry.bonus > 0 and "+" or "") ..
+                    entry.bonus
+                tip = tip ~= "" and (tip .. "\n" .. breakdown)
+                    or breakdown
+            end
+            row.tooltipText = tip
+            y = y - 33
         end
+        row:SetBackdropColor(row.baseColor[1], row.baseColor[2],
+            row.baseColor[3], row.baseColor[4])
+
+        local clicked = entry
+        row:SetScript("OnClick", function()
+            if clicked.isHeader then
+                F.ToggleSkillHeader(clicked.index,
+                    clicked.isExpanded)
+            else
+                F.SelectSkill(clicked)
+            end
+        end)
+        row:Show()
     end
+    for i = #entries + 1, #skillRows do skillRows[i]:Hide() end
+    skillsChild:SetHeight(math.max(362, -y + 8))
+    F.UpdateSkillDetail(selected, total, maxed)
 end
 
+-- Skills tab, laid out like the reference window: the
+-- grouped skill list on the left (group headers with +/-
+-- on the right, blue rank pill per skill) and the selected
+-- skill's detail on the right (name, rank title, progress
+-- bar, description). It spans the full window width under
+-- the tabs, covering the paperdoll, so the doll is hidden
+-- and SyncSecureUseButtons fades/disables the trinket/
+-- tabard overlays while it is open. Fully opaque, like the
+-- Reputation view. English UI text.
 function F.CreateSkillsPanel(parent)
-    local panel, child, summary = F.CreateSideListPanel(parent,
-        "Skills", "Interface\\Icons\\Trade_Engineering",
-        "CharForeverSkillsScroll", -74)
-    skillsChild = child
-    skillsSummaryText = summary
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -88)
+    panel:SetWidth(676)
+    panel:SetHeight(420)
+    F.ApplyPanelSkin(panel)
+    panel:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    panel:SetFrameLevel(30)
+    local panelBg = panel:CreateTexture(nil, "BACKGROUND")
+    panelBg:SetPoint("TOPLEFT", panel, "TOPLEFT", 3, -3)
+    panelBg:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -3, 3)
+    panelBg:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    panelBg:SetVertexColor(0.03, 0.025, 0.02, 1)
+    -- Mouse enabled so clicks cannot fall through to the
+    -- paperdoll/model underneath; dragging the panel (or its
+    -- title bar) still moves the window.
+    panel:EnableMouse(true)
+    panel:RegisterForDrag("LeftButton")
+    panel:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    panel:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
+
+    local titleBar = CreateFrame("Frame", nil, panel)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+    titleBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
+    titleBar:SetHeight(34)
+    titleBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    titleBar:SetBackdropColor(0.16, 0.11, 0.06, 1)
+    titleBar:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
+    local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetWidth(24)
+    titleIcon:SetHeight(24)
+    titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    titleIcon:SetTexture(
+        "Interface\\Icons\\Trade_Engineering")
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = titleBar:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    title:SetPoint("CENTER", titleBar, "CENTER", 0, 0)
+    title:SetJustifyH("CENTER")
+    title:SetTextColor(1, 0.82, 0.25)
+    title:SetText("Skills")
+
+    -- Left: grouped skill list.
+    local listFrame = CreateFrame("Frame", nil, panel)
+    listFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -46)
+    listFrame:SetWidth(408)
+    listFrame:SetHeight(368)
+    F.ApplyPanelSkin(listFrame)
+    listFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    listFrame:EnableMouse(true)
+    local scroll = CreateFrame("ScrollFrame",
+        "CharForeverSkillsScroll", listFrame,
+        "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 6, -6)
+    scroll:SetPoint("BOTTOMRIGHT", listFrame, "BOTTOMRIGHT",
+        -28, 6)
+    skillsChild = CreateFrame("Frame", nil, scroll)
+    skillsChild:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+    skillsChild:SetWidth(374)
+    skillsChild:SetHeight(362)
+    scroll:SetScrollChild(skillsChild)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then bar:SetValue(bar:GetValue() - delta * 64) end
+    end)
+    F.skillsScroll = scroll
+
+    -- Right: selected skill detail.
+    local detailFrame = CreateFrame("Frame", nil, panel)
+    detailFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 422, -46)
+    detailFrame:SetWidth(248)
+    detailFrame:SetHeight(368)
+    F.ApplyPanelSkin(detailFrame)
+    detailFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    detailFrame:EnableMouse(true)
+
+    local detail = {}
+    detail.name = detailFrame:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    detail.name:SetPoint("TOPLEFT", detailFrame, "TOPLEFT",
+        16, -14)
+    detail.name:SetWidth(216)
+    detail.name:SetHeight(42)
+    detail.name:SetJustifyH("CENTER")
+    detail.name:SetJustifyV("TOP")
+    detail.name:SetTextColor(1, 1, 1)
+
+    detail.rank = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    detail.rank:SetPoint("TOP", detailFrame, "TOP", 0, -58)
+    detail.rank:SetWidth(216)
+    detail.rank:SetJustifyH("CENTER")
+    detail.rank:SetTextColor(0.92, 0.85, 0.65)
+
+    detail.barFrame = CreateFrame("Frame", nil, detailFrame)
+    detail.barFrame:SetPoint("TOPLEFT", detailFrame, "TOPLEFT",
+        16, -84)
+    detail.barFrame:SetWidth(216)
+    detail.barFrame:SetHeight(20)
+    detail.barFrame:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    detail.barFrame:SetBackdropColor(0.02, 0.02, 0.02, 1)
+    detail.barFrame:SetBackdropBorderColor(0.45, 0.42, 0.36, 1)
+    detail.barFill = detail.barFrame:CreateTexture(nil, "ARTWORK")
+    detail.barFill:SetPoint("TOPLEFT", detail.barFrame,
+        "TOPLEFT", 2, -2)
+    detail.barFill:SetHeight(16)
+    detail.barFill:SetWidth(1)
+    detail.barFill:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    detail.barText = detail.barFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontHighlightSmall")
+    detail.barText:SetPoint("CENTER", detail.barFrame, "CENTER",
+        0, 0)
+    detail.barText:SetJustifyH("CENTER")
+    detail.barText:SetShadowColor(0, 0, 0, 1)
+    detail.barText:SetShadowOffset(1, -1)
+
+    detail.description = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormalSmall")
+    detail.description:SetPoint("TOPLEFT", detailFrame,
+        "TOPLEFT", 16, -116)
+    detail.description:SetWidth(216)
+    detail.description:SetHeight(190)
+    detail.description:SetJustifyH("LEFT")
+    detail.description:SetJustifyV("TOP")
+    detail.description:SetTextColor(0.92, 0.85, 0.65)
+
+    detail.breakdown = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontHighlightSmall")
+    detail.breakdown:SetPoint("TOPLEFT", detailFrame,
+        "TOPLEFT", 16, -312)
+    detail.breakdown:SetWidth(216)
+    detail.breakdown:SetHeight(16)
+    detail.breakdown:SetJustifyH("LEFT")
+    detail.breakdown:SetTextColor(0.78, 0.72, 0.58)
+
+    detail.summary = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    detail.summary:SetPoint("TOPLEFT", detailFrame,
+        "TOPLEFT", 16, -336)
+    detail.summary:SetWidth(216)
+    detail.summary:SetHeight(16)
+    detail.summary:SetJustifyH("CENTER")
+    detail.summary:SetTextColor(1, 0.82, 0.25)
+
+    -- Dragging empty list/detail space moves the window too,
+    -- like dragging the panel itself.
+    for _, area in ipairs({ listFrame, detailFrame }) do
+        area:RegisterForDrag("LeftButton")
+        area:SetScript("OnDragStart", function()
+            if frame then frame:StartMoving() end
+        end)
+        area:SetScript("OnDragStop", function()
+            if frame then
+                frame:StopMovingOrSizing()
+                F.SavePosition()
+                F.SyncSecureUseButtons()
+            end
+        end)
+    end
+
+    F.skillDetail = detail
     return panel
 end
 

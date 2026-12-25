@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.14
+Version: 1.4.15
 
 ## Install
 
@@ -118,12 +118,24 @@ Version: 1.4.14
   paperdoll, the secure trinket/tabard use overlays fade
   out (and lose mouse/hit rect out of combat) instead of
   floating clickable over the faction list.
-- Skills tab listing professions, secondary skills, weapon
-  skills, class skills and languages from the default Skills
-  tab, grouped under expandable headers, with rank/max rank,
-  profession rank title (Apprentice to Grand Master), progress
-  bar, maxed highlighting, green/red bonus coloring and the
-  skill description on hover.
+- Skills tab in the reference layout, spanning the full
+  window width under the tabs: grouped skill list on the
+  left (professions, secondary skills, weapon skills, class
+  skills and languages from the default Skills tab; group
+  headers expand/collapse with the **+**/**-** on the right,
+  each skill row shows its blue rank pill with progress
+  toward the max rank, selected skill highlighted) and the
+  selected skill's detail on the right: name, profession
+  rank title (Apprentice to Grand Master) or group, progress
+  bar with the exact rank/max rank, description, bonus
+  breakdown and the skills/maxed summary. Maxed skills are
+  highlighted green and bonuses keep their green/red
+  coloring. The selected skill is remembered in
+  SavedVariables. While this view covers the paperdoll, the
+  secure trinket/tabard use overlays fade out (and lose
+  mouse/hit rect out of combat) instead of floating
+  clickable over the skill list, and the panel is fully
+  opaque like the Reputation view.
 - Pets & Mounts tab with separate **Pets** and **Mounts**
   sections (toggle buttons with icons and counts at the top;
   the last section used is remembered). Each section has a
@@ -348,3 +360,16 @@ the list (Alt+click a list item equips it).
   on other tabs and when the side panel collapses), and
   the reputation panel, list, detail and faction rows are
   fully opaque instead of translucent.
+
+- 1.4.15: Skills tab redesigned like the reference
+  window: full-width view with the grouped skill list on
+  the left (expandable group headers, blue rank pill with
+  progress per skill, selected row highlighted) and the
+  selected skill's detail on the right (name, rank title,
+  progress bar with exact rank/max rank, description,
+  bonus breakdown, skills/maxed summary). Selection is
+  remembered by skill name and group in SavedVariables.
+  The paperdoll, model and model buttons are hidden while
+  this view is open, its background is fully opaque, and
+  the secure trinket/tabard overlays fade/disable while it
+  covers the paperdoll, like the Reputation view.
