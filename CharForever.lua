@@ -1,10 +1,10 @@
--- CharForever 1.4.18
+-- CharForever 1.4.19
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.18"
+local VERSION = "1.4.19"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -5284,6 +5284,87 @@ function F.SelectSkill(entry)
     F.RefreshSkills()
 end
 
+-- Unlearn (remove) a profession, like the default Skills
+-- tab: only skill lines the client flags isAbandonable
+-- (primary professions) get the button, and a confirmation
+-- popup guards the irreversible AbandonSkill call. The
+-- pending name is re-resolved against a fresh skill list
+-- on accept, so a list shift while the popup is open can
+-- never abandon the wrong profession.
+function F.ConfirmUnlearnProfession()
+    local entry = F.skillDetailEntry
+    if not entry or not entry.isAbandonable then return end
+    if InCombatLockdown() then
+        F.Print("You cannot unlearn a profession in combat.")
+        return
+    end
+    if type(AbandonSkill) ~= "function" then
+        F.Print("Unlearning professions is not available " ..
+            "on this client.")
+        return
+    end
+    F.pendingUnlearnName = entry.name
+    StaticPopup_Show("CHARFOREVER_UNLEARN_PROFESSION",
+        entry.name)
+end
+
+function F.UnlearnPendingProfession()
+    local wanted = F.pendingUnlearnName
+    F.pendingUnlearnName = nil
+    if not wanted then return end
+    if InCombatLockdown() then
+        F.Print("You cannot unlearn a profession in combat.")
+        return
+    end
+    if type(AbandonSkill) ~= "function" or
+        type(GetNumSkillLines) ~= "function" or
+        type(GetSkillLineInfo) ~= "function" then
+        F.Print("Unlearning professions is not available " ..
+            "on this client.")
+        return
+    end
+    local okCount, numLines = pcall(GetNumSkillLines)
+    numLines = okCount and tonumber(numLines) or 0
+    for i = 1, numLines do
+        local ok, name, isHeader, _, _, _, _, _,
+            isAbandonable = pcall(GetSkillLineInfo, i)
+        if ok and not isHeader and name == wanted and
+            isAbandonable then
+            local abandoned = pcall(AbandonSkill, i)
+            if abandoned then
+                F.Print("Profession unlearned: " .. wanted)
+            else
+                F.Print("Could not unlearn profession: " ..
+                    wanted)
+            end
+            -- SKILL_LINES_CHANGED refreshes the list too;
+            -- refresh now so the removed profession and its
+            -- button do not linger if the event is delayed.
+            F.RefreshSkills()
+            return
+        end
+    end
+    F.Print("Profession not found: " .. wanted)
+    F.RefreshSkills()
+end
+
+StaticPopupDialogs["CHARFOREVER_UNLEARN_PROFESSION"] = {
+    text = "Unlearn %s?\n\nYou will lose all skill " ..
+        "points and recipes in this profession. " ..
+        "This cannot be undone.",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function()
+        F.UnlearnPendingProfession()
+    end,
+    OnCancel = function()
+        F.pendingUnlearnName = nil
+    end,
+    timeout = 0,
+    whileDead = 1,
+    hideOnEscape = 1,
+}
+
 function F.UpdateSkillDetail(entry, total, maxed)
     local detail = F.skillDetail
     if not detail then return end
@@ -5304,6 +5385,9 @@ function F.UpdateSkillDetail(entry, total, maxed)
         detail.description:SetText(
             "Select a skill on the left.")
         detail.breakdown:SetText("")
+        if detail.unlearnButton then
+            detail.unlearnButton:Hide()
+        end
         return
     end
 
@@ -5366,6 +5450,18 @@ function F.UpdateSkillDetail(entry, total, maxed)
     else
         detail.breakdown:SetText("")
     end
+
+    -- Remove-profession button: primary professions only
+    -- (the client flags them isAbandonable, like the
+    -- default Skills tab); hidden for secondary skills,
+    -- weapon/class skills and languages.
+    if detail.unlearnButton then
+        if entry.isAbandonable then
+            detail.unlearnButton:Show()
+        else
+            detail.unlearnButton:Hide()
+        end
+    end
 end
 
 F.RefreshSkills = function()
@@ -5388,8 +5484,8 @@ F.RefreshSkills = function()
     local currentHeader = ""
     for i = 1, numLines do
         local ok, name, isHeader, isExpanded, rank, tempPoints,
-            modifier, maxRank, _, _, _, _, _, description =
-            pcall(GetSkillLineInfo, i)
+            modifier, maxRank, isAbandonable, _, _, _, _,
+            description = pcall(GetSkillLineInfo, i)
         if ok and name then
             if isHeader then
                 currentHeader = name
@@ -5419,6 +5515,8 @@ F.RefreshSkills = function()
                     effective = effective,
                     maxRank = maxRank,
                     isMaxed = isMaxed,
+                    isAbandonable = isAbandonable and true
+                        or false,
                     description = description,
                 }
             end
@@ -5585,7 +5683,8 @@ end
 -- grouped skill list on the left (group headers with +/-
 -- on the right, blue rank pill per skill) and the selected
 -- skill's detail on the right (name, rank title, progress
--- bar, description). It spans the full window width under
+-- bar, description, Unlearn Profession button for primary
+-- professions). It spans the full window width under
 -- the tabs, covering the paperdoll, so the doll is hidden
 -- and SyncSecureUseButtons fades/disables the trinket/
 -- tabard overlays while it is open. Fully opaque, like the
@@ -5744,7 +5843,7 @@ function F.CreateSkillsPanel(parent)
     detail.description:SetPoint("TOPLEFT", detailFrame,
         "TOPLEFT", 16, -116)
     detail.description:SetWidth(216)
-    detail.description:SetHeight(190)
+    detail.description:SetHeight(148)
     detail.description:SetJustifyH("LEFT")
     detail.description:SetJustifyV("TOP")
     detail.description:SetTextColor(0.92, 0.85, 0.65)
@@ -5752,11 +5851,33 @@ function F.CreateSkillsPanel(parent)
     detail.breakdown = detailFrame:CreateFontString(nil,
         "OVERLAY", "GameFontHighlightSmall")
     detail.breakdown:SetPoint("TOPLEFT", detailFrame,
-        "TOPLEFT", 16, -312)
+        "TOPLEFT", 16, -270)
     detail.breakdown:SetWidth(216)
     detail.breakdown:SetHeight(16)
     detail.breakdown:SetJustifyH("LEFT")
     detail.breakdown:SetTextColor(0.78, 0.72, 0.58)
+
+    detail.unlearnButton = F.CreateSetButton(detailFrame,
+        "Unlearn Profession", 16, -294, 216, function()
+            F.ConfirmUnlearnProfession()
+        end)
+    detail.unlearnButton:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Unlearn Profession",
+            1, 0.82, 0.25)
+        GameTooltip:AddLine(
+            "Remove this profession. You will be asked " ..
+            "to confirm first.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    detail.unlearnButton:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        if GameTooltip:GetOwner() == self then
+            GameTooltip:Hide()
+        end
+    end)
+    detail.unlearnButton:Hide()
 
     detail.summary = detailFrame:CreateFontString(nil,
         "OVERLAY", "GameFontNormal")

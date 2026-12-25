@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.18
+Version: 1.4.19
 
 ## Install
 
@@ -131,7 +131,15 @@ Version: 1.4.18
   selected skill's detail on the right: name, profession
   rank title (Apprentice to Grand Master) or group, progress
   bar with the exact rank/max rank, description, bonus
-  breakdown and the skills/maxed summary. Maxed skills are
+  breakdown and the skills/maxed summary. Selecting a
+  primary profession shows an **Unlearn Profession**
+  button in the detail panel (only for professions the
+  client allows abandoning, like the default Skills tab;
+  hidden for secondary, weapon/class skills and
+  languages); clicking it asks for confirmation first,
+  since unlearning loses all skill points and recipes
+  and cannot be undone, and it is blocked in combat.
+  Maxed skills are
   highlighted green and bonuses keep their green/red
   coloring. The selected skill is remembered in
   SavedVariables. While this view covers the paperdoll, the
@@ -404,3 +412,14 @@ the list (Alt+click a list item equips it).
   Resistances sections as before, with the same tooltips
   and buff coloring. The Character tab face portrait from
   1.4.17 is kept.
+
+- 1.4.19: Skills detail panel gains an **Unlearn
+  Profession** button for primary professions (shown
+  only when the client flags the skill abandonable,
+  like the default Skills tab). Clicking it opens a
+  confirmation popup warning that all skill points and
+  recipes are lost and it cannot be undone; confirming
+  re-resolves the profession by name against a fresh
+  skill list before calling AbandonSkill, so a list
+  shift can never remove the wrong profession. Blocked
+  in combat with a chat message.
