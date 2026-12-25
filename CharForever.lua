@@ -1,10 +1,10 @@
--- CharForever 1.4.21
+-- CharForever 1.4.22
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.21"
+local VERSION = "1.4.22"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -4287,8 +4287,9 @@ function F.CreateSetsPanel(parent)
     titleIcon:SetWidth(24)
     titleIcon:SetHeight(24)
     titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
-    titleIcon:SetTexture("Interface\\Icons\\INV_Chest_Chain_04")
-    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    titleIcon:SetTexture(
+        "Interface\\PaperDollInfoFrame\\UI-GearManager-Button")
+    titleIcon:SetTexCoord(0, 1, 0, 1)
     local title = titleBar:CreateFontString(nil, "OVERLAY",
         "GameFontNormalLarge")
     title:SetPoint("CENTER", titleBar, "CENTER", 10, 0)
@@ -6623,6 +6624,14 @@ function F.CreateTabButton(parent, key, icon, x, tooltip)
         button.portraitTexture = texture
         SetPortraitTexture(texture, "player")
         texture:SetTexCoord(0, 1, 0, 1)
+    elseif key == "sets" then
+        -- Blizzard's own Equipment Manager button art
+        -- (GearManagerToggleButton in 3.3.5 PaperDollFrame.xml:
+        -- NormalTexture UI-GearManager-Button, whole texture).
+        -- No icon-style crop: it is a full button texture,
+        -- cropping would cut the helm/sword art.
+        texture:SetTexture(icon)
+        texture:SetTexCoord(0, 1, 0, 1)
     else
         texture:SetTexture(icon)
         texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -6815,7 +6824,8 @@ function F.CreateMainFrame()
     F.CreateTabButton(frame, "character",
         "Interface\\Icons\\INV_Misc_Head_Human_01", -254, "Character")
     F.CreateTabButton(frame, "sets",
-        "Interface\\Icons\\INV_Chest_Chain_04", -222, "Equipment Sets")
+        "Interface\\PaperDollInfoFrame\\UI-GearManager-Button",
+        -222, "Equipment Sets")
     F.CreateTabButton(frame, "titles",
         "Interface\\Icons\\INV_Misc_Book_09", -190, "Titles")
     F.CreateTabButton(frame, "skills",

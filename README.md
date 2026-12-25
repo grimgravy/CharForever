@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.21
+Version: 1.4.22
 
 ## Install
 
@@ -438,3 +438,11 @@ the list (Alt+click a list item equips it).
   checkboxes added in 1.4.20. The paperdoll, 3D model
   buttons and Character tab face portrait are otherwise
   unchanged.
+
+- 1.4.22: the Equipment Sets tab button (and the Sets
+  panel title) now uses Blizzard's own Equipment Manager
+  button art from the 3.3.5 client
+  (`Interface\PaperDollInfoFrame\UI-GearManager-Button`,
+  the GearManagerToggleButton NormalTexture in
+  PaperDollFrame.xml, shown whole with no icon crop)
+  instead of a generic chain chest icon.
