@@ -1,10 +1,10 @@
--- CharForever 1.4.22
+-- CharForever 1.4.23
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.22"
+local VERSION = "1.4.23"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -208,12 +208,14 @@ end
 -- leaves the overlays at the old spot until combat ends
 -- (they re-sync on PLAYER_REGEN_ENABLED).
 function F.SyncSecureUseButtons()
-    -- The full-width Reputation and Skills views cover the
-    -- paperdoll, so the trinket/tabard overlays fade out
-    -- (and, out of combat, lose mouse/hit rect) while either
-    -- is open instead of floating clickable over the list.
+    -- The full-width Reputation, Skills and Currency views
+    -- cover the paperdoll, so the trinket/tabard overlays
+    -- fade out (and, out of combat, lose mouse/hit rect)
+    -- while any is open instead of floating clickable over
+    -- the list.
     local dollCovered = (currentTab == "reputation" or
-        currentTab == "skills") and F.GetDB().sidePanelOpen
+        currentTab == "skills" or
+        currentTab == "currency") and F.GetDB().sidePanelOpen
     local open = frame and frame:IsShown() and not dollCovered
     local lockdown = InCombatLockdown()
     for _, button in pairs(secureUseButtons) do
@@ -3126,82 +3128,603 @@ function F.CreateReputationPanel(parent)
     return panel
 end
 
+-- Currency tab, laid out like the reference window: the
+-- grouped currency list on the left (group headers with
+-- +/- on the right, emblem icon + count per currency) and
+-- the selected currency's detail on the right (name, icon
+-- and count, description, maximum, Unused / Show on
+-- backpack checkboxes). Full window width under the tabs,
+-- opaque, covering the paperdoll like Reputation/Skills.
+-- English UI text.
+
+-- 3.3.5 GetCurrencyListInfo returns: name, isHeader,
+-- isExpanded, isUnused, isWatched, count,
+-- extraCurrencyType (1 = arena points, 2 = honor points,
+-- 0 = item currency), icon, itemID. The icon is only
+-- valid for item currencies (emblems, shards, seals...);
+-- honor/arena use the stock PvP icons, like TokenFrame.
+function F.CurrencyIcon(entry)
+    if entry.extraType == 1 then
+        return "Interface\\PVPFrame\\PVP-ArenaPoints-Icon"
+    elseif entry.extraType == 2 then
+        local faction = UnitFactionGroup and
+            UnitFactionGroup("player")
+        if faction == "Alliance" then
+            return "Interface\\PVPFrame\\PVP-Currency-Alliance"
+        end
+        return "Interface\\PVPFrame\\PVP-Currency-Horde"
+    elseif entry.icon and entry.icon ~= "" then
+        return entry.icon
+    elseif entry.itemID and type(GetItemIcon) == "function" then
+        local ok, icon = pcall(GetItemIcon, entry.itemID)
+        if ok and icon then return icon end
+    end
+    return "Interface\\Icons\\INV_Misc_Coin_01"
+end
+
+-- The 3.3.5 currency API has no description or maximum
+-- (those came in later expansions), so the detail panel
+-- uses this table for the known currencies and a generic
+-- line otherwise. Maximum 0/nil shows no maximum row.
+local CURRENCY_INFO = {
+    honor = {
+        maximum = 25000,
+        description = "Honor is earned by killing members " ..
+            "of the opposing faction in PvP combat. Honor " ..
+            "points can be used to purchase special items.",
+    },
+    arena = {
+        maximum = 5000,
+        description = "Arena points are earned by " ..
+            "participating in rated arena matches. Arena " ..
+            "points can be used to purchase special items.",
+    },
+    [29434] = { description = "Badge of Justice, earned " ..
+        "in heroic dungeons and raids, can be exchanged " ..
+        "for special items." },
+    [40752] = { description = "Emblem of Heroism, earned " ..
+        "in heroic dungeons and raids, can be exchanged " ..
+        "for special items." },
+    [40753] = { description = "Emblem of Valor, earned " ..
+        "in raids, can be exchanged for special items." },
+    [45624] = { description = "Emblem of Conquest, earned " ..
+        "in raids, can be exchanged for special items." },
+    [47241] = { description = "Emblem of Triumph, earned " ..
+        "in raids and heroic dungeons, can be exchanged " ..
+        "for special items." },
+    [49426] = { description = "Emblem of Frost, earned " ..
+        "in raids and heroic dungeons, can be exchanged " ..
+        "for special items." },
+    [43228] = { description = "Stone Keeper's Shards, " ..
+        "earned while your faction controls Wintergrasp, " ..
+        "can be exchanged for special items." },
+    [43589] = { description = "Wintergrasp Marks of Honor " ..
+        "can be exchanged for special items." },
+    [44990] = { description = "Champion's Seals, earned " ..
+        "at the Argent Tournament, can be exchanged for " ..
+        "special items." },
+    [41596] = { description = "Dalaran Jewelcrafter's " ..
+        "Tokens can be exchanged for jewelcrafting " ..
+        "patterns and materials." },
+}
+
+function F.CurrencyInfo(entry)
+    if entry.extraType == 2 then return CURRENCY_INFO.honor end
+    if entry.extraType == 1 then return CURRENCY_INFO.arena end
+    if entry.itemID and CURRENCY_INFO[entry.itemID] then
+        return CURRENCY_INFO[entry.itemID]
+    end
+    return {
+        description = "This currency can be used to " ..
+            "purchase special items.",
+    }
+end
+
+function F.GetCurrencyRow(index)
+    if currencyRows[index] then return currencyRows[index] end
+    local row = CreateFrame("Button", nil, currencyChild)
+    row:SetWidth(368)
+    row:SetHeight(32)
+    row:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetWidth(24)
+    row.icon:SetHeight(24)
+    row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
+    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.label = row:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    row.label:SetPoint("LEFT", row, "LEFT", 40, 0)
+    row.label:SetWidth(230)
+    row.label:SetHeight(18)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+    row.count = row:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlight")
+    row.count:SetPoint("RIGHT", row, "RIGHT", -40, 0)
+    row.count:SetWidth(70)
+    row.count:SetHeight(18)
+    row.count:SetJustifyH("RIGHT")
+    row.countIcon = row:CreateTexture(nil, "ARTWORK")
+    row.countIcon:SetWidth(18)
+    row.countIcon:SetHeight(18)
+    row.countIcon:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+    row.countIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    row.plus = CreateFrame("Button", nil, row)
+    row.plus:SetWidth(24)
+    row.plus:SetHeight(24)
+    row.plus:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    row.plusText = row.plus:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    row.plusText:SetPoint("CENTER", row.plus, "CENTER", 0, 1)
+    row.plusText:SetTextColor(1, 0.82, 0.25)
+    row.plus:SetScript("OnClick", function(self)
+        local owner = self:GetParent()
+        if owner.currencyIndex then
+            F.ToggleCurrencyHeader(owner.currencyIndex,
+                owner.isExpanded)
+        end
+    end)
+    row:SetScript("OnEnter", function(self)
+        if not self.isSelected and not self.isHeader then
+            self:SetBackdropColor(0.14, 0.11, 0.07, 1)
+        end
+        if self.tooltipText then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.tooltipText, 1, 0.82, 0.25)
+            GameTooltip:Show()
+        end
+    end)
+    row:SetScript("OnLeave", function(self)
+        if self.baseColor then
+            self:SetBackdropColor(self.baseColor[1],
+                self.baseColor[2], self.baseColor[3],
+                self.baseColor[4])
+        end
+        if GameTooltip:GetOwner() == self then
+            GameTooltip:Hide()
+        end
+    end)
+    currencyRows[index] = row
+    return row
+end
+
+function F.ToggleCurrencyHeader(index, expanded)
+    if type(ExpandCurrencyList) == "function" then
+        -- 3.3.5 takes a numeric state; try that first,
+        -- then the boolean form some clients accept.
+        local ok = pcall(ExpandCurrencyList, index,
+            expanded and 0 or 1)
+        if not ok then
+            pcall(ExpandCurrencyList, index, not expanded)
+        end
+    end
+    F.RefreshCurrency()
+end
+
+function F.SelectCurrency(entry)
+    if not entry then return end
+    F.selectedCurrencyIndex = entry.index
+    F.selectedCurrencyName = entry.name
+    F.GetDB().currencyName = entry.name
+    F.RefreshCurrency()
+end
+
+function F.UpdateCurrencyDetail(entry)
+    local detail = F.currencyDetail
+    if not detail then return end
+    F.currencyDetailEntry = entry
+    if not entry then
+        detail.name:SetText("Currency")
+        detail.icon:Hide()
+        detail.count:SetText("")
+        detail.description:SetText(
+            "Select a currency on the left.")
+        detail.maxLabel:Hide()
+        detail.maxValue:Hide()
+        F.SetReputationCheck(detail.unused, false, false)
+        F.SetReputationCheck(detail.watched, false, false)
+        return
+    end
+    detail.name:SetText(entry.name or "")
+    detail.icon:SetTexture(F.CurrencyIcon(entry))
+    detail.icon:Show()
+    detail.count:SetText(F.FormatNum(entry.count or 0))
+    local info = F.CurrencyInfo(entry)
+    local description = info.description or ""
+    if entry.extraType == 2 and
+        type(GetPVPLifetimeStats) == "function" then
+        local ok, kills = pcall(GetPVPLifetimeStats)
+        if ok and kills then
+            description = description ..
+                "\n\nLifetime honorable kills: " ..
+                F.FormatNum(kills)
+        end
+    end
+    detail.description:SetText(description)
+    if info.maximum and info.maximum > 0 then
+        detail.maxLabel:Show()
+        detail.maxValue:SetText(F.FormatNum(info.maximum))
+        detail.maxValue:Show()
+    else
+        detail.maxLabel:Hide()
+        detail.maxValue:Hide()
+    end
+    F.SetReputationCheck(detail.unused, entry.isUnused, true)
+    F.SetReputationCheck(detail.watched, entry.isWatched, true)
+end
+
 function F.RefreshCurrency()
-    if not currencyChild then return end
-    local y, index = -12, 0
-    local function AddRow(label, value, header)
-        index = index + 1
-        local row = F.GetListRow(currencyRows, currencyChild, index)
+    if not currencyChild or not F.currencyDetail then return end
+    if type(GetCurrencyListSize) ~= "function" or
+        type(GetCurrencyListInfo) ~= "function" then
+        F.UpdateCurrencyDetail(nil)
+        return
+    end
+
+    local entries = {}
+    local okCount, count = pcall(GetCurrencyListSize)
+    count = okCount and tonumber(count) or 0
+    local headerExpanded = true
+    for i = 1, count or 0 do
+        local ok, name, isHeader, isExpanded, isUnused,
+            isWatched, amount, extraType, icon, itemID =
+            pcall(GetCurrencyListInfo, i)
+        if ok and name then
+            if isHeader then
+                headerExpanded = isExpanded and true or false
+                entries[#entries + 1] = {
+                    index = i, name = name, isHeader = true,
+                    isExpanded = headerExpanded,
+                }
+            elseif headerExpanded then
+                entries[#entries + 1] = {
+                    index = i, name = name, isHeader = false,
+                    isUnused = isUnused and true or false,
+                    isWatched = isWatched and true or false,
+                    count = tonumber(amount) or 0,
+                    extraType = tonumber(extraType) or 0,
+                    icon = icon, itemID = tonumber(itemID),
+                }
+            end
+        end
+    end
+
+    -- Selection survives list shifts (marking unused moves
+    -- the currency under the Unused header): resolve by
+    -- name among visible rows, else first currency.
+    local wantedName = F.selectedCurrencyName or
+        F.GetDB().currencyName
+    local selected
+    for _, entry in ipairs(entries) do
+        if not entry.isHeader and
+            entry.index == F.selectedCurrencyIndex and
+            entry.name == wantedName then
+            selected = entry
+            break
+        end
+    end
+    if not selected and wantedName then
+        for _, entry in ipairs(entries) do
+            if not entry.isHeader and
+                entry.name == wantedName then
+                selected = entry
+                break
+            end
+        end
+    end
+    if not selected then
+        for _, entry in ipairs(entries) do
+            if not entry.isHeader then
+                selected = entry
+                break
+            end
+        end
+    end
+    if selected then
+        F.selectedCurrencyIndex = selected.index
+        F.selectedCurrencyName = selected.name
+        F.GetDB().currencyName = selected.name
+    end
+
+    local y = -6
+    for position, entry in ipairs(entries) do
+        local row = F.GetCurrencyRow(position)
+        local isSelected = selected and
+            entry.index == selected.index
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", currencyChild, "TOPLEFT", 6, y)
-        row:SetHeight(22)
-        row.detail:SetText("")
-        row.tooltipText = nil
-        if header then
-            row.label:SetFontObject("GameFontNormal")
-            row.label:SetWidth(196)
-            row.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
-            row.label:SetText(label)
+        row:SetPoint("TOPLEFT", currencyChild, "TOPLEFT", 3, y)
+        row.currencyIndex = entry.index
+        row.isExpanded = entry.isExpanded
+        row.isHeader = entry.isHeader
+        row.isSelected = isSelected and true or false
+        row.label:SetText(entry.name)
+        if entry.isHeader then
+            row:SetHeight(26)
+            row.icon:Hide()
+            row.count:SetText("")
+            row.countIcon:Hide()
+            row.label:ClearAllPoints()
+            row.label:SetPoint("LEFT", row, "LEFT", 10, 0)
+            row.label:SetWidth(320)
             row.label:SetTextColor(1, 0.82, 0.25)
-            row.value:SetText("")
+            row.baseColor = { 0.16, 0.11, 0.06, 1 }
+            row:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+            row.plusText:SetText(entry.isExpanded and "-" or "+")
+            row.plus:Show()
+            row.tooltipText = nil
+            y = y - 27
         else
-            -- Balanced columns in the 212px row: 150px name +
-            -- 46px value (8px left / 6px right margins). Both
-            -- fonts shrink for long text so neither the name
-            -- ("Lifetime Honorable Kills", "Strand of the
-            -- Ancients Mark of Honor") nor large values
-            -- (honor 46,802) truncate. Tooltip is the backup.
-            local numericValue = tonumber(value)
-            local valueText = numericValue and F.FormatNum(numericValue)
-                or tostring(value)
-            row.label:SetFontObject("GameFontHighlightSmall")
-            local fontFile, _, fontFlags = row.label:GetFont()
-            if fontFile then
-                local size = 10
-                if #label > 32 then size = 8
-                elseif #label > 26 then size = 9 end
-                row.label:SetFont(fontFile, size, fontFlags)
+            row:SetHeight(32)
+            local icon = F.CurrencyIcon(entry)
+            row.icon:SetTexture(icon)
+            row.icon:Show()
+            row.countIcon:SetTexture(icon)
+            row.countIcon:Show()
+            row.count:SetText(F.FormatNum(entry.count or 0))
+            row.label:ClearAllPoints()
+            row.label:SetPoint("LEFT", row, "LEFT", 40, 0)
+            row.label:SetWidth(230)
+            if isSelected then
+                row.baseColor = { 0.30, 0.30, 0.30, 1 }
+                row:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+                row.label:SetTextColor(1, 1, 1)
+            else
+                row.baseColor = { 0.04, 0.035, 0.025, 1 }
+                row:SetBackdropBorderColor(0.20, 0.16, 0.10, 1)
+                row.label:SetTextColor(
+                    entry.isUnused and 0.55 or 0.92,
+                    entry.isUnused and 0.52 or 0.85,
+                    entry.isUnused and 0.45 or 0.65)
             end
-            row.label:SetWidth(150)
-            row.label:SetWordWrap(false)
-            row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
-            row.label:SetText(label)
-            row.label:SetTextColor(0.92, 0.85, 0.65)
-            row.value:SetFontObject("GameFontHighlightSmall")
-            local valueFont, _, valueFlags = row.value:GetFont()
-            if valueFont then
-                local valueSize = 10
-                if #valueText > 8 then valueSize = 8
-                elseif #valueText > 6 then valueSize = 9 end
-                row.value:SetFont(valueFont, valueSize, valueFlags)
-            end
-            row.value:SetWidth(46)
-            row.value:SetWordWrap(false)
-            row.value:SetText(valueText)
-            row.tooltipText = label .. ": " .. valueText
+            row.plus:Hide()
+            row.tooltipText = entry.name .. ": " ..
+                F.FormatNum(entry.count or 0)
+            y = y - 33
         end
-        row:SetScript("OnClick", nil)
+        row:SetBackdropColor(row.baseColor[1], row.baseColor[2],
+            row.baseColor[3], row.baseColor[4])
+        local clicked = entry
+        row:SetScript("OnClick", function()
+            if clicked.isHeader then
+                F.ToggleCurrencyHeader(clicked.index,
+                    clicked.isExpanded)
+            else
+                F.SelectCurrency(clicked)
+            end
+        end)
         row:Show()
-        y = y - 23
     end
-    AddRow("Player vs. Player", "", true)
-    if GetHonorCurrency then AddRow("Honor Points", GetHonorCurrency()) end
-    if GetArenaCurrency then AddRow("Arena Points", GetArenaCurrency()) end
-    local kills = GetPVPLifetimeStats and GetPVPLifetimeStats()
-    if kills then AddRow("Lifetime Honorable Kills", kills) end
-    if GetCurrencyListSize then
-        AddRow("Currency", "", true)
-        for i = 1, GetCurrencyListSize() do
-            local name, isHeader, _, _, _, count = GetCurrencyListInfo(i)
-            if name and not isHeader then
-                AddRow(name, count or 0)
-            elseif name and isHeader then
-                AddRow(name, "", true)
-            end
+    for i = #entries + 1, #currencyRows do
+        currencyRows[i]:Hide()
+    end
+    currencyChild:SetHeight(math.max(362, -y + 8))
+    F.UpdateCurrencyDetail(selected)
+end
+
+function F.CreateCurrencyPanel(parent)
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -88)
+    panel:SetWidth(676)
+    panel:SetHeight(420)
+    F.ApplyPanelSkin(panel)
+    panel:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    panel:SetFrameLevel(30)
+    local panelBg = panel:CreateTexture(nil, "BACKGROUND")
+    panelBg:SetPoint("TOPLEFT", panel, "TOPLEFT", 3, -3)
+    panelBg:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -3, 3)
+    panelBg:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    panelBg:SetVertexColor(0.03, 0.025, 0.02, 1)
+    panel:EnableMouse(true)
+    panel:RegisterForDrag("LeftButton")
+    panel:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    panel:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
         end
+    end)
+
+    local titleBar = CreateFrame("Frame", nil, panel)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+    titleBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
+    titleBar:SetHeight(34)
+    titleBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    titleBar:SetBackdropColor(0.16, 0.11, 0.06, 1)
+    titleBar:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
+    local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetWidth(24)
+    titleIcon:SetHeight(24)
+    titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    titleIcon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = titleBar:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    title:SetPoint("CENTER", titleBar, "CENTER", 0, 0)
+    title:SetJustifyH("CENTER")
+    title:SetTextColor(1, 0.82, 0.25)
+    title:SetText("Currency")
+
+    local listFrame = CreateFrame("Frame", nil, panel)
+    listFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -46)
+    listFrame:SetWidth(408)
+    listFrame:SetHeight(368)
+    F.ApplyPanelSkin(listFrame)
+    listFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    listFrame:EnableMouse(true)
+    local scroll = CreateFrame("ScrollFrame",
+        "CharForeverCurrencyScroll", listFrame,
+        "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 6, -6)
+    scroll:SetPoint("BOTTOMRIGHT", listFrame, "BOTTOMRIGHT",
+        -28, 6)
+    currencyChild = CreateFrame("Frame", nil, scroll)
+    currencyChild:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+    currencyChild:SetWidth(374)
+    currencyChild:SetHeight(362)
+    scroll:SetScrollChild(currencyChild)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then bar:SetValue(bar:GetValue() - delta * 64) end
+    end)
+    F.currencyScroll = scroll
+
+    local detailFrame = CreateFrame("Frame", nil, panel)
+    detailFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 422, -46)
+    detailFrame:SetWidth(248)
+    detailFrame:SetHeight(368)
+    F.ApplyPanelSkin(detailFrame)
+    detailFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    detailFrame:EnableMouse(true)
+
+    local detail = {}
+    detail.name = detailFrame:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    detail.name:SetPoint("TOPLEFT", detailFrame, "TOPLEFT",
+        16, -14)
+    detail.name:SetWidth(216)
+    detail.name:SetHeight(42)
+    detail.name:SetJustifyH("CENTER")
+    detail.name:SetJustifyV("TOP")
+    detail.name:SetTextColor(1, 1, 1)
+
+    detail.icon = detailFrame:CreateTexture(nil, "ARTWORK")
+    detail.icon:SetWidth(20)
+    detail.icon:SetHeight(20)
+    detail.icon:SetPoint("TOP", detailFrame, "TOP", -28, -58)
+    detail.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    detail.count = detailFrame:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    detail.count:SetPoint("LEFT", detail.icon, "RIGHT", 6, 0)
+    detail.count:SetWidth(90)
+    detail.count:SetHeight(20)
+    detail.count:SetJustifyH("LEFT")
+    detail.count:SetJustifyV("MIDDLE")
+    detail.count:SetTextColor(0.92, 0.85, 0.65)
+
+    detail.description = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormalSmall")
+    detail.description:SetPoint("TOPLEFT", detailFrame,
+        "TOPLEFT", 16, -92)
+    detail.description:SetWidth(216)
+    detail.description:SetHeight(130)
+    detail.description:SetJustifyH("LEFT")
+    detail.description:SetJustifyV("TOP")
+    detail.description:SetTextColor(0.92, 0.85, 0.65)
+
+    detail.maxLabel = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    detail.maxLabel:SetPoint("TOPLEFT", detailFrame,
+        "TOPLEFT", 16, -232)
+    detail.maxLabel:SetWidth(110)
+    detail.maxLabel:SetHeight(18)
+    detail.maxLabel:SetJustifyH("LEFT")
+    detail.maxLabel:SetTextColor(1, 0.82, 0.25)
+    detail.maxLabel:SetText("Maximum")
+    detail.maxValue = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontHighlight")
+    detail.maxValue:SetPoint("TOPRIGHT", detailFrame,
+        "TOPRIGHT", -16, -232)
+    detail.maxValue:SetWidth(90)
+    detail.maxValue:SetHeight(18)
+    detail.maxValue:SetJustifyH("RIGHT")
+
+    local function CreateCheck(y, text, onClick)
+        local check = CreateFrame("Button", nil, detailFrame)
+        check:SetWidth(216)
+        check:SetHeight(28)
+        check:SetPoint("TOPLEFT", detailFrame, "TOPLEFT", 16, y)
+        local box = CreateFrame("Frame", nil, check)
+        box:SetWidth(18)
+        box:SetHeight(18)
+        box:SetPoint("LEFT", check, "LEFT", 0, 0)
+        box:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 10,
+            insets = { left = 2, right = 2, top = 2, bottom = 2 },
+        })
+        box:SetBackdropColor(0.08, 0.06, 0.04, 1)
+        box:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+        check.mark = box:CreateFontString(nil, "OVERLAY",
+            "GameFontNormal")
+        check.mark:SetPoint("CENTER", box, "CENTER", 0, 0)
+        check.mark:SetTextColor(1, 0.82, 0.25)
+        check.label = check:CreateFontString(nil, "OVERLAY",
+            "GameFontNormal")
+        check.label:SetPoint("LEFT", check, "LEFT", 26, 0)
+        check.label:SetWidth(190)
+        check.label:SetHeight(28)
+        check.label:SetJustifyH("LEFT")
+        check.label:SetJustifyV("MIDDLE")
+        check.label:SetText(text)
+        check:SetScript("OnClick", onClick)
+        return check
     end
-    for i = index + 1, #currencyRows do currencyRows[i]:Hide() end
-    currencyChild:SetHeight(math.max(420, -y + 10))
+
+    detail.unused = CreateCheck(-300, "Unused",
+        function(self)
+            local entry = F.currencyDetailEntry
+            if not entry or not self.enabled then return end
+            if type(SetCurrencyUnused) == "function" then
+                pcall(SetCurrencyUnused, entry.index,
+                    self.checked and 0 or 1)
+            end
+            F.RefreshCurrency()
+        end)
+    detail.watched = CreateCheck(-328, "Show on backpack",
+        function(self)
+            local entry = F.currencyDetailEntry
+            if not entry or not self.enabled then return end
+            if type(SetCurrencyBackpack) == "function" then
+                pcall(SetCurrencyBackpack, entry.index,
+                    self.checked and 0 or 1)
+            end
+            F.RefreshCurrency()
+        end)
+
+    for _, area in ipairs({ listFrame, detailFrame }) do
+        area:RegisterForDrag("LeftButton")
+        area:SetScript("OnDragStart", function()
+            if frame then frame:StartMoving() end
+        end)
+        area:SetScript("OnDragStop", function()
+            if frame then
+                frame:StopMovingOrSizing()
+                F.SavePosition()
+                F.SyncSecureUseButtons()
+            end
+        end)
+    end
+
+    F.currencyDetail = detail
+    return panel
 end
 
 -- Equipment Sets -------------------------------------------
@@ -3887,9 +4410,10 @@ function F.RefreshAll()
     end
 end
 
--- The full-width Reputation and Skills views replace the
--- paperdoll: hide the doll (model, equipment slots, swap
--- arrows) and the model button row while either is open,
+-- The full-width Reputation, Skills and Currency views
+-- replace the paperdoll: hide the doll (model, equipment
+-- slots, swap arrows) and the model button row while any
+-- is open,
 -- instead of merely covering them with a translucent panel
 -- -- the model and item icons bled through the list.
 -- Title/class are children of the window anchored to the
@@ -3898,7 +4422,8 @@ end
 -- SyncSecureUseButtons.
 function F.UpdatePaperdollVisibility()
     local covered = (currentTab == "reputation" or
-        currentTab == "skills") and F.GetDB().sidePanelOpen
+        currentTab == "skills" or
+        currentTab == "currency") and F.GetDB().sidePanelOpen
     if dollFrame then
         if covered then dollFrame:Hide() else dollFrame:Show() end
     end
@@ -3922,7 +4447,8 @@ function F.SelectTab(tab, keepSidePanel)
             F.ApplySidePanel(true)
         end
     end
-    if tab == "reputation" or tab == "skills" then
+    if tab == "reputation" or tab == "skills" or
+        tab == "currency" then
         if F.CloseSwapMenu then F.CloseSwapMenu() end
         if F.HideAltBagButton then F.HideAltBagButton(true) end
     end
@@ -6844,10 +7370,7 @@ function F.CreateMainFrame()
 
     panels.reputation = F.CreateReputationPanel(frame)
 
-    local currencyPanel, _, currencyChildFrame =
-        F.CreateScrollPanel(frame, 424, -80, 264, 428)
-    currencyChild = currencyChildFrame
-    panels.currency = currencyPanel
+    panels.currency = F.CreateCurrencyPanel(frame)
     panels.sets = F.CreateSetsPanel(frame)
     panels.titles = F.CreateTitlesPanel(frame)
     panels.skills = F.CreateSkillsPanel(frame)

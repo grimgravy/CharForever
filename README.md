@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.22
+Version: 1.4.23
 
 ## Install
 
@@ -104,8 +104,7 @@ Version: 1.4.22
   movement speed, level, experience, rested, average item level,
   GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
-  Skills, Pets & Mounts, Reputation and Currency (honor, arena
-  points, lifetime kills and tokens).
+  Skills, Pets & Mounts, Reputation and Currency.
 - Reputation tab in the reference layout, spanning the full
   window width under the tabs: grouped faction list on the
   left (group headers expand/collapse with the **+**/**-** on
@@ -146,6 +145,24 @@ Version: 1.4.22
   secure trinket/tabard use overlays fade out (and lose
   mouse/hit rect out of combat) instead of floating
   clickable over the skill list, and the panel is fully
+  opaque like the Reputation view.
+- Currency tab in the reference layout, spanning the full
+  window width under the tabs: grouped currency list on the
+  left (Player vs. Player, Dungeon & Raid, Miscellaneous and
+  Unused headers expand/collapse with the **+**/**-** on the
+  right; each row shows the currency's emblem icon, name and
+  count with its icon, selected currency highlighted) and
+  the selected currency's detail on the right: name, icon
+  and count, description, **Maximum** where the currency
+  has one (honor/arena points), and **Unused** and **Show
+  on backpack** checkboxes wired to the same client APIs
+  as the default currency window (`SetCurrencyUnused`,
+  `SetCurrencyBackpack`). Honor points also show lifetime
+  honorable kills. The selected currency is remembered in
+  SavedVariables. While this view covers the paperdoll, the
+  secure trinket/tabard use overlays fade out (and lose
+  mouse/hit rect out of combat) instead of floating
+  clickable over the currency list, and the panel is fully
   opaque like the Reputation view.
 - Pets & Mounts tab with separate **Pets** and **Mounts**
   sections (toggle buttons with icons and counts at the top;
@@ -446,3 +463,11 @@ the list (Alt+click a list item equips it).
   the GearManagerToggleButton NormalTexture in
   PaperDollFrame.xml, shown whole with no icon crop)
   instead of a generic chain chest icon.
+
+- 1.4.23: Currency tab redesigned like the reference
+  window: grouped list on the left with emblem icons and
+  counts, detail panel on the right with name, icon and
+  count, description, maximum for honor/arena points, and
+  **Unused** / **Show on backpack** checkboxes. Full-width
+  opaque view covering the paperdoll, like Reputation and
+  Skills; selected currency remembered in SavedVariables.
