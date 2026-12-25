@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.19
+Version: 1.4.20
 
 ## Install
 
@@ -39,7 +39,12 @@ Version: 1.4.19
   FontAwesome buttons sit in a row centered over the paperdoll
   under the class/level line (title and class line centered the
   same way), staying centered with the side panel expanded or
-  collapsed (icons in `media/`). The model refreshes
+  collapsed (icons in `media/`). **Helm** and **Cloak**
+  checkboxes centered under the model buttons show or hide
+  your helm and cloak (the same native client setting as
+  the Interface options; checked means shown), updating the
+  model and face portrait right away and staying in sync
+  when the sheet opens or gear changes. The model refreshes
   automatically when you shapeshift (for example leaving
   Tree Form) while the sheet is open.
 - Small gold swap arrows beside every equipment slot (right side
@@ -423,3 +428,13 @@ the list (Alt+click a list item equips it).
   skill list before calling AbandonSkill, so a list
   shift can never remove the wrong profession. Blocked
   in combat with a chat message.
+
+- 1.4.20: **Helm** and **Cloak** show/hide checkboxes
+  under the model buttons on the paperdoll, using the
+  native 3.3.5 ShowingHelm/ShowHelm and
+  ShowingCloak/ShowCloak APIs (guarded; checked means
+  shown, like the Interface options). Toggling refreshes
+  the 3D model and face portrait immediately, the boxes
+  re-sync on open and on gear/stat refreshes, and they
+  hide with the paperdoll on the full-width
+  Reputation/Skills views.
