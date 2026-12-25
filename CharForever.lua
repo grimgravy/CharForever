@@ -1,10 +1,10 @@
--- CharForever 1.4.20
+-- CharForever 1.4.21
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.20"
+local VERSION = "1.4.21"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -3871,9 +3871,6 @@ end
 
 function F.RefreshAll()
     F.RefreshHeader()
-    if F.RefreshAppearanceToggles then
-        F.RefreshAppearanceToggles()
-    end
     F.RefreshEquipment()
     RefreshStats()
     if currentTab == "reputation" then F.RefreshReputation() end
@@ -6586,100 +6583,6 @@ function F.CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
     return button
 end
 
--- Show/hide helm and cloak checkboxes under the model
--- buttons, using the same native client APIs as the
--- Interface options (ShowingHelm/ShowHelm and
--- ShowingCloak/ShowCloak on 3.3.5), all guarded so a
--- client without them just leaves the boxes disabled.
--- Checked means the item is shown. The boxes are children
--- of the paperdoll, so they hide with it on the full-width
--- Reputation/Skills views. State lives in F fields, not
--- new main-chunk locals.
-function F.RefreshAppearanceToggles()
-    for _, check in ipairs(F.appearanceChecks or {}) do
-        local shown = false
-        local available = type(check.getter) == "function"
-        if available then
-            local ok, value = pcall(check.getter)
-            available = ok
-            shown = ok and value and true or false
-        end
-        check.checked = shown
-        check.enabled = available
-        check.mark:SetText(shown and "x" or "")
-        if available then
-            check.label:SetTextColor(1, 0.82, 0.25)
-            check.mark:SetTextColor(1, 0.82, 0.25)
-        else
-            check.label:SetTextColor(0.5, 0.5, 0.5)
-            check.mark:SetTextColor(0.5, 0.5, 0.5)
-        end
-    end
-end
-
-function F.CreateAppearanceToggle(parent, x, label, getter,
-    setter, tooltip)
-    local check = CreateFrame("Button", nil, parent)
-    check:SetWidth(76)
-    check:SetHeight(20)
-    check:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -32)
-    check:SetBackdrop({
-        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = 10,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    check:SetBackdropColor(0.09, 0.06, 0.04, 0.92)
-    check:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
-    local box = CreateFrame("Frame", nil, check)
-    box:SetWidth(14)
-    box:SetHeight(14)
-    box:SetPoint("LEFT", check, "LEFT", 5, 0)
-    box:SetBackdrop({
-        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = 8,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    box:SetBackdropColor(0.08, 0.06, 0.04, 1)
-    box:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
-    check.mark = box:CreateFontString(nil, "OVERLAY",
-        "GameFontNormalSmall")
-    check.mark:SetPoint("CENTER", box, "CENTER", 0, 0)
-    check.label = check:CreateFontString(nil, "OVERLAY",
-        "GameFontNormalSmall")
-    check.label:SetPoint("LEFT", check, "LEFT", 24, 0)
-    check.label:SetWidth(48)
-    check.label:SetJustifyH("LEFT")
-    check.label:SetText(label)
-    check.getter = getter
-    check:SetScript("OnClick", function(self)
-        if not self.enabled or
-            type(setter) ~= "function" then
-            return
-        end
-        pcall(setter, not self.checked)
-        F.RefreshAppearanceToggles()
-        -- The model and the face portrait both follow the
-        -- helm setting right away.
-        F.RefreshModel()
-        F.RefreshPortraits()
-    end)
-    check:SetScript("OnEnter", function(self)
-        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(tooltip)
-        GameTooltip:Show()
-    end)
-    check:SetScript("OnLeave", function(self)
-        self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
-        GameTooltip:Hide()
-    end)
-    F.appearanceChecks = F.appearanceChecks or {}
-    F.appearanceChecks[#F.appearanceChecks + 1] = check
-    return check
-end
-
 -- Refresh both player portraits: the clean one in the
 -- header and the face on the Character tab button (which
 -- replaces the generic head icon). Called on show, on
@@ -6908,16 +6811,6 @@ function F.CreateMainFrame()
         F.RefreshModel()
     end, "Reset view")
 
-    -- Helm/cloak show-hide checkboxes centered under the
-    -- model buttons (children of the doll, so they hide
-    -- with the paperdoll on Reputation/Skills).
-    F.appearanceChecks = {}
-    F.CreateAppearanceToggle(doll, 122, "Helm",
-        ShowingHelm, ShowHelm, "Show helm")
-    F.CreateAppearanceToggle(doll, 202, "Cloak",
-        ShowingCloak, ShowCloak, "Show cloak")
-    F.RefreshAppearanceToggles()
-
     -- Right: tabs + panels.
     F.CreateTabButton(frame, "character",
         "Interface\\Icons\\INV_Misc_Head_Human_01", -254, "Character")
@@ -6958,7 +6851,6 @@ function F.CreateMainFrame()
     end)
     frame:SetScript("OnShow", function()
         F.SyncSecureUseButtons()
-        F.RefreshAppearanceToggles()
         F.RefreshPortraits()
         F.RefreshModel()
         F.SelectTab(F.GetDB().tab or "character", true)
