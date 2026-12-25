@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.15
+Version: 1.4.17
 
 ## Install
 
@@ -24,7 +24,10 @@ Version: 1.4.15
 - Character name title, race/class/level in gold with your
   GearScore beside it (quality-bracket colored, from the
   GearScore addon when loaded), clean portrait (no ring
-  over the photo).
+  over the photo). The Character tab button shows your own
+  character's face portrait instead of a generic head icon,
+  refreshed when the sheet opens, on portrait updates and
+  after shapeshifting.
 - Equipment columns left and right of the model, weapons below,
   quality borders, stack counts, durability %, cooldown spiral.
 - 3D model: drag to rotate, mouse wheel or magnifier buttons to zoom,
@@ -97,9 +100,30 @@ Version: 1.4.15
   equipment sets cannot be created, saved, renamed or
   deleted in combat either, and titles cannot be changed
   in combat.
-- Stats panel with collapsible sections: General (health, power,
-  movement speed, level, experience, rested, average item level,
-  GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
+- Stats panel in the reference layout: brown plaque section
+  headers with the title centered in white (click a header to
+  collapse/expand it), gold stat labels with a colon and the
+  value on the right (green when boosted by buffs, red when
+  reduced, white otherwise, Blizzard posBuff/negBuff coloring
+  like the default sheet). Sections: General (health, power,
+  movement speed, level, experience, rested, average item
+  level, GearScore, armor), Base Stats (Strength, Agility,
+  Stamina, Intellect, Spirit and Armor; effective value
+  only), Modifiers (melee, ranged and spell damage, speed,
+  attack power, hit/crit/haste, expertise, armor penetration,
+  bonus damage/healing and mana regen, each label prefixed
+  Melee/Ranged/Spell where it could be ambiguous; long labels
+  shrink to fit instead of truncating), Defense (Defense,
+  Dodge, Parry, Block, Block Value, Armor and Resilience)
+  and Resistances (Arcane, Fire, Frost, Nature, Shadow and
+  Holy, each with its school icon). Hover any stat row for an
+  exact Blizzard-style tooltip with live values, like the
+  default character sheet: Armor shows physical damage
+  reduction %, Mana Regen shows not-casting and while-casting
+  per 5 seconds, Bonus Damage/Healing show the exact amount,
+  and dodge/parry/block/resilience, spell hit/crit/haste and
+  base stats show what they give you. Updates live as gear
+  and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
   Skills, Pets & Mounts, Reputation and Currency (honor, arena
   points, lifetime kills and tokens).
@@ -373,3 +397,24 @@ the list (Alt+click a list item equips it).
   this view is open, its background is fully opaque, and
   the secure trinket/tabard overlays fade/disable while it
   covers the paperdoll, like the Reputation view.
+
+- 1.4.16: stats side panel redesigned like the reference
+  pane: brown plaque section headers (Modifiers, Defense,
+  Resistances and the rest) with the title centered in
+  white and the collapse **+**/**-** on the right end cap,
+  gold labels with a colon, values on the right in the
+  larger highlight font, subtle alternating row shading
+  with separators, and resistance school icons. Melee,
+  Ranged and Spell merged into one Modifiers section
+  (labels prefixed where ambiguous, no stat lost; a fully
+  collapsed Melee+Ranged+Spell state carries over), Defense
+  lists Armor after Block Value, and Resistances run
+  Arcane, Fire, Frost, Nature, Shadow, Holy like the
+  reference. Tooltips and buff coloring are unchanged.
+
+- 1.4.17: the Character tab button now shows the
+  player's own face portrait instead of the generic head
+  icon. It refreshes when the sheet opens, on
+  PLAYER_PORTRAIT_UPDATE and after shapeshift settles, so
+  it matches the current form/helm, like the header
+  portrait. Other tab icons are unchanged.

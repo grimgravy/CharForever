@@ -1,10 +1,10 @@
--- CharForever 1.4.15
+-- CharForever 1.4.17
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.15"
+local VERSION = "1.4.17"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -1910,26 +1910,26 @@ function F.BuildStats()
         ["Base Stats|Stamina"] = "Increases your maximum health.",
         ["Base Stats|Intellect"] = "Increases maximum mana and spell critical strike chance.",
         ["Base Stats|Spirit"] = "Increases health and mana regeneration.",
-        ["Melee|Damage"] = "The damage range of your main-hand melee weapon swings.",
-        ["Melee|Off Hand Damage"] = "The damage range of your off-hand melee weapon swings.",
-        ["Melee|Speed"] = "Seconds between melee swings (main hand / off hand).",
-        ["Melee|Attack Power"] = "Increases the damage of your melee attacks.",
-        ["Melee|Hit Rating"] = "Increases your chance to hit with melee attacks, reducing misses.",
-        ["Melee|Crit Chance"] = "Your chance for melee attacks to critically strike for extra damage.",
-        ["Melee|Expertise"] = "Reduces the chance your melee attacks are dodged or parried.",
-        ["Melee|Haste Rating"] = "Increases your melee attack speed.",
-        ["Melee|Armor Penetration"] = "Your melee attacks ignore a portion of the target's armor.",
-        ["Ranged|Damage"] = "The damage range of your ranged weapon shots.",
-        ["Ranged|Speed"] = "Seconds between ranged weapon shots.",
-        ["Ranged|Attack Power"] = "Increases the damage of your ranged attacks.",
-        ["Ranged|Hit Rating"] = "Increases your chance to hit with ranged attacks, reducing misses.",
-        ["Ranged|Crit Chance"] = "Your chance for ranged attacks to critically strike for extra damage.",
-        ["Spell|Bonus Damage"] = "Increases the damage of your spells (best school shown).",
-        ["Spell|Bonus Healing"] = "Increases the healing of your healing spells.",
-        ["Spell|Hit Rating"] = "Increases your chance to hit with spells, reducing resists.",
-        ["Spell|Crit Chance"] = "Your chance for spells to critically strike for extra damage or healing (best school shown).",
-        ["Spell|Haste Rating"] = "Increases your spell casting speed.",
-        ["Spell|Mana Regen"] = "Mana regenerated every 5 seconds while not casting.",
+        ["Modifiers|Melee Damage"] = "The damage range of your main-hand melee weapon swings.",
+        ["Modifiers|Off Hand Damage"] = "The damage range of your off-hand melee weapon swings.",
+        ["Modifiers|Melee Speed"] = "Seconds between melee swings (main hand / off hand).",
+        ["Modifiers|Melee Attack Power"] = "Increases the damage of your melee attacks.",
+        ["Modifiers|Melee Hit Rating"] = "Increases your chance to hit with melee attacks, reducing misses.",
+        ["Modifiers|Melee Crit Chance"] = "Your chance for melee attacks to critically strike for extra damage.",
+        ["Modifiers|Expertise"] = "Reduces the chance your melee attacks are dodged or parried.",
+        ["Modifiers|Melee Haste Rating"] = "Increases your melee attack speed.",
+        ["Modifiers|Armor Penetration"] = "Your melee attacks ignore a portion of the target's armor.",
+        ["Modifiers|Ranged Damage"] = "The damage range of your ranged weapon shots.",
+        ["Modifiers|Ranged Speed"] = "Seconds between ranged weapon shots.",
+        ["Modifiers|Ranged Attack Power"] = "Increases the damage of your ranged attacks.",
+        ["Modifiers|Ranged Hit Rating"] = "Increases your chance to hit with ranged attacks, reducing misses.",
+        ["Modifiers|Ranged Crit Chance"] = "Your chance for ranged attacks to critically strike for extra damage.",
+        ["Modifiers|Bonus Damage"] = "Increases the damage of your spells (best school shown).",
+        ["Modifiers|Bonus Healing"] = "Increases the healing of your healing spells.",
+        ["Modifiers|Spell Hit Rating"] = "Increases your chance to hit with spells, reducing resists.",
+        ["Modifiers|Spell Crit Chance"] = "Your chance for spells to critically strike for extra damage or healing (best school shown).",
+        ["Modifiers|Spell Haste Rating"] = "Increases your spell casting speed.",
+        ["Modifiers|Mana Regen"] = "Mana regenerated every 5 seconds while not casting.",
         ["Defense|Armor"] = "Reduces physical damage taken. More armor means less physical damage.",
         ["Defense|Defense"] = "Reduces your chance to be critically hit and increases dodge, parry and block.",
         ["Defense|Dodge"] = "Your chance to completely avoid a melee attack.",
@@ -2087,7 +2087,7 @@ function F.BuildStats()
     Row(primary, "Armor", F.Num(armor), armorTip,
         BonusColor(armorBase, armor, armorPos, armorNeg))
 
-    local melee = Section("Melee")
+    local melee = Section("Modifiers")
     -- Melee values color green when buffed, red when
     -- reduced, white otherwise, like Resistances/Base
     -- Stats: UnitDamage returns the physical bonus from
@@ -2115,26 +2115,26 @@ function F.BuildStats()
         (primaryPos[2] or 0) + (primaryNeg[2] or 0)
     local dmgColor = BonusColor(nil, nil,
         math.max(dmgNet, 0), math.min(dmgNet, 0))
-    Row(melee, "Damage", F.Num(lowDmg) .. " - " .. F.Num(hiDmg),
+    Row(melee, "Melee Damage", F.Num(lowDmg) .. " - " .. F.Num(hiDmg),
         nil, dmgColor)
     if offLow and offLow > 0 then
         Row(melee, "Off Hand Damage", F.Num(offLow) .. " - " .. F.Num(offHi),
             nil, dmgColor)
     end
     local mainSpeed, offSpeed = F.Call(UnitAttackSpeed, "player")
-    Row(melee, "Speed", string.format("%.2f", mainSpeed or 0) ..
+    Row(melee, "Melee Speed", string.format("%.2f", mainSpeed or 0) ..
         (offSpeed and (" / " .. string.format("%.2f", offSpeed)) or ""))
     local meleeAP = (apBase or 0) + (apPos or 0) + (apNeg or 0)
-    Row(melee, "Attack Power", F.Num(meleeAP),
+    Row(melee, "Melee Attack Power", F.Num(meleeAP),
         string.format("Increases melee damage by %.1f damage per second",
             meleeAP / 14),
         BonusColor(nil, nil, apPos, apNeg))
-    Row(melee, "Hit Rating", F.Num(F.Call(GetCombatRating, 6)) ..
+    Row(melee, "Melee Hit Rating", F.Num(F.Call(GetCombatRating, 6)) ..
         " (" .. F.Pct(F.Call(GetCombatRatingBonus, 6)) .. ")",
         string.format("Increases your chance to hit with melee attacks by %.2f%% (%d hit rating)",
             F.Call(GetCombatRatingBonus, 6) or 0,
             F.Call(GetCombatRating, 6) or 0))
-    Row(melee, "Crit Chance", F.Pct(F.Call(GetCritChance)),
+    Row(melee, "Melee Crit Chance", F.Pct(F.Call(GetCritChance)),
         string.format("Your melee attacks have a %.2f%% chance to critically strike for extra damage",
             F.Call(GetCritChance) or 0),
         BonusColor(nil, nil, primaryPos[2], primaryNeg[2]))
@@ -2144,7 +2144,7 @@ function F.BuildStats()
             expertiseMain or 0) ..
             (expertiseOff and expertiseOff ~= expertiseMain and
                 string.format(" (off hand %.2f%%)", expertiseOff) or ""))
-    Row(melee, "Haste Rating", F.Num(F.Call(GetCombatRating, 18)) ..
+    Row(melee, "Melee Haste Rating", F.Num(F.Call(GetCombatRating, 18)) ..
         " (" .. F.Pct(F.Call(GetCombatRatingBonus, 18)) .. ")",
         string.format("Increases your melee attack speed by %.2f%% (%d haste rating)",
             F.Call(GetCombatRatingBonus, 18) or 0,
@@ -2156,7 +2156,7 @@ function F.BuildStats()
         string.format("Your melee attacks ignore %.2f%% of the target's armor (%d armor penetration rating)",
             armorPen, F.Call(GetCombatRating, 25) or 0))
 
-    local ranged = Section("Ranged")
+    local ranged = melee
     -- Ranged colors like Melee: UnitRangedDamage returns
     -- the physical bonus from buffs (bonusPos/bonusNeg)
     -- and UnitRangedAttackPower returns posBuff/negBuff.
@@ -2167,26 +2167,26 @@ function F.BuildStats()
     local rapBase, rapPos, rapNeg = F.Call(UnitRangedAttackPower, "player")
     local rDmgNet = (rDmgPos or 0) + (rDmgNeg or 0) +
         (rapPos or 0) + (rapNeg or 0)
-    Row(ranged, "Damage", F.Num(rLow) .. " - " .. F.Num(rHi),
+    Row(ranged, "Ranged Damage", F.Num(rLow) .. " - " .. F.Num(rHi),
         nil, BonusColor(nil, nil,
             math.max(rDmgNet, 0), math.min(rDmgNet, 0)))
-    Row(ranged, "Speed", string.format("%.2f", rSpeed or 0))
+    Row(ranged, "Ranged Speed", string.format("%.2f", rSpeed or 0))
     local rangedAP = (rapBase or 0) + (rapPos or 0) + (rapNeg or 0)
-    Row(ranged, "Attack Power", F.Num(rangedAP),
+    Row(ranged, "Ranged Attack Power", F.Num(rangedAP),
         string.format("Increases ranged damage by %.1f damage per second",
             rangedAP / 14),
         BonusColor(nil, nil, rapPos, rapNeg))
-    Row(ranged, "Hit Rating", F.Num(F.Call(GetCombatRating, 7)) ..
+    Row(ranged, "Ranged Hit Rating", F.Num(F.Call(GetCombatRating, 7)) ..
         " (" .. F.Pct(F.Call(GetCombatRatingBonus, 7)) .. ")",
         string.format("Increases your chance to hit with ranged attacks by %.2f%% (%d hit rating)",
             F.Call(GetCombatRatingBonus, 7) or 0,
             F.Call(GetCombatRating, 7) or 0))
-    Row(ranged, "Crit Chance", F.Pct(F.Call(GetRangedCritChance)),
+    Row(ranged, "Ranged Crit Chance", F.Pct(F.Call(GetRangedCritChance)),
         string.format("Your ranged attacks have a %.2f%% chance to critically strike for extra damage",
             F.Call(GetRangedCritChance) or 0),
         BonusColor(nil, nil, primaryPos[2], primaryNeg[2]))
 
-    local spell = Section("Spell")
+    local spell = melee
     local schools = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
     local bestBonus, bestSchool = 0, nil
     for school = 2, 7 do
@@ -2204,7 +2204,7 @@ function F.BuildStats()
     Row(spell, "Bonus Healing", F.Num(bonusHealing),
         "Increases the healing of your healing spells by up to " ..
         F.Num(bonusHealing) .. ".")
-    Row(spell, "Hit Rating", F.Num(F.Call(GetCombatRating, 8)) ..
+    Row(spell, "Spell Hit Rating", F.Num(F.Call(GetCombatRating, 8)) ..
         " (" .. F.Pct(F.Call(GetCombatRatingBonus, 8)) .. ")",
         string.format("Increases your chance to hit with spells by %.2f%% (%d hit rating)",
             F.Call(GetCombatRatingBonus, 8) or 0,
@@ -2216,10 +2216,10 @@ function F.BuildStats()
             bestCrit = crit
         end
     end
-    Row(spell, "Crit Chance", F.Pct(bestCrit),
+    Row(spell, "Spell Crit Chance", F.Pct(bestCrit),
         string.format("Your spells have a %.2f%% chance to critically strike for extra damage or healing (best school shown)",
             bestCrit or 0))
-    Row(spell, "Haste Rating", F.Num(F.Call(GetCombatRating, 20)) ..
+    Row(spell, "Spell Haste Rating", F.Num(F.Call(GetCombatRating, 20)) ..
         " (" .. F.Pct(F.Call(GetCombatRatingBonus, 20)) .. ")",
         string.format("Increases your spell casting speed by %.2f%% (%d haste rating)",
             F.Call(GetCombatRatingBonus, 20) or 0,
@@ -2232,8 +2232,6 @@ function F.BuildStats()
             (manaRegen or 0) * 5, (manaRegenCasting or 0) * 5))
 
     local defense = Section("Defense")
-    Row(defense, "Armor", F.Num(armor), armorTip,
-        BonusColor(armorBase, armor, armorPos, armorNeg))
     local defBase, defMod = F.Call(UnitDefense, "player")
     local defenseSkill = (defBase or 0) + (defMod or 0)
     local defenseExtra = math.max(0, defenseSkill - playerLevel * 5)
@@ -2265,6 +2263,8 @@ function F.BuildStats()
     local blockValue = F.Call(GetShieldBlock) or 0
     Row(defense, "Block Value", F.Num(blockValue),
         string.format("Blocked attacks deal %d less damage", blockValue))
+    Row(defense, "Armor", F.Num(armor), armorTip,
+        BonusColor(armorBase, armor, armorPos, armorNeg))
     local resilience = F.Call(GetCombatRating, 15) or 0
     local resilienceBonus = F.Call(GetCombatRatingBonus, 15) or 0
     Row(defense, "Resilience", F.Num(resilience),
@@ -2286,7 +2286,9 @@ function F.BuildStats()
         "Interface\\Icons\\Spell_Shadow_ShadowBolt",
         "Interface\\Icons\\Spell_Arcane_Blast",
     }
-    for school = 1, 6 do
+    -- Photo order: Arcane, Fire, Frost, Nature, Shadow
+    -- (Holy kept last; school ids are UnitResistance's).
+    for _, school in ipairs({ 6, 2, 4, 3, 5, 1 }) do
         -- UnitResistance returns base, effective, posBuff,
         -- negBuff, like UnitStat: color the value green
         -- when buffs boost it (e.g. 75 from Mark of the
@@ -2314,24 +2316,57 @@ function F.GetStatRow(index)
     row.bg = row:CreateTexture(nil, "BACKGROUND")
     row.bg:SetAllPoints(row)
     row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    -- Section header plaque, like the reference stats pane:
+    -- brown plate with a lighter top edge and darker end
+    -- caps, title centered in white.
+    row.plate = row:CreateTexture(nil, "BORDER")
+    row.plate:SetPoint("TOPLEFT", 1, -1)
+    row.plate:SetPoint("BOTTOMRIGHT", -1, 1)
+    row.plate:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.plate:Hide()
+    row.plateTop = row:CreateTexture(nil, "ARTWORK")
+    row.plateTop:SetHeight(2)
+    row.plateTop:SetPoint("TOPLEFT", row.plate, "TOPLEFT", 2, -1)
+    row.plateTop:SetPoint("TOPRIGHT", row.plate, "TOPRIGHT", -2, -1)
+    row.plateTop:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.plateTop:Hide()
+    row.capLeft = row:CreateTexture(nil, "ARTWORK")
+    row.capLeft:SetWidth(12)
+    row.capLeft:SetPoint("TOPLEFT", row.plate, "TOPLEFT", 0, 0)
+    row.capLeft:SetPoint("BOTTOMLEFT", row.plate, "BOTTOMLEFT", 0, 0)
+    row.capLeft:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.capLeft:Hide()
+    row.capRight = row:CreateTexture(nil, "ARTWORK")
+    row.capRight:SetWidth(12)
+    row.capRight:SetPoint("TOPRIGHT", row.plate, "TOPRIGHT", 0, 0)
+    row.capRight:SetPoint("BOTTOMRIGHT", row.plate, "BOTTOMRIGHT", 0, 0)
+    row.capRight:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.capRight:Hide()
+    row.sep = row:CreateTexture(nil, "ARTWORK")
+    row.sep:SetHeight(1)
+    row.sep:SetPoint("BOTTOMLEFT", 4, 0)
+    row.sep:SetPoint("BOTTOMRIGHT", -4, 0)
+    row.sep:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+    row.sep:SetVertexColor(0.35, 0.27, 0.16, 0.35)
+    row.sep:Hide()
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetWidth(16)
-    row.icon:SetHeight(16)
-    row.icon:SetPoint("LEFT", 6, 0)
+    row.icon:SetWidth(18)
+    row.icon:SetHeight(18)
+    row.icon:SetPoint("LEFT", 8, 0)
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     row.icon:Hide()
     row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.label:SetPoint("LEFT", 8, 0)
-    row.label:SetWidth(104)
+    row.label:SetWidth(118)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
-    row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.value:SetPoint("RIGHT", -8, 0)
-    row.value:SetWidth(92)
+    row.value = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.value:SetPoint("RIGHT", -10, 0)
+    row.value:SetWidth(84)
     row.value:SetJustifyH("RIGHT")
     row.value:SetWordWrap(false)
     row.arrow = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.arrow:SetPoint("RIGHT", -8, 0)
+    row.arrow:SetPoint("RIGHT", -4, 0)
     statRows[index] = row
     return row
 end
@@ -2359,57 +2394,88 @@ RefreshStats = function()
         db.collapsed["Base Stats"] = db.collapsed["Primary Attributes"]
         db.collapsed["Primary Attributes"] = nil
     end
-    local y = -12
+    if db.collapsed["Modifiers"] == nil and db.collapsed["Melee"] and
+        db.collapsed["Ranged"] and db.collapsed["Spell"] then
+        db.collapsed["Modifiers"] = true
+    end
+    local y = -8
     local index = 0
     for _, section in ipairs(sections) do
         index = index + 1
         local header = F.GetStatRow(index)
         header:ClearAllPoints()
         header:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 6, y)
-        header:SetHeight(24)
-        header.bg:SetVertexColor(0.16, 0.11, 0.06, 1)
+        header:SetHeight(30)
+        header.bg:SetVertexColor(0, 0, 0, 0)
+        header.plate:SetVertexColor(0.20, 0.14, 0.08, 1)
+        header.plate:Show()
+        header.plateTop:SetVertexColor(0.55, 0.42, 0.24, 0.9)
+        header.plateTop:Show()
+        header.capLeft:SetVertexColor(0.12, 0.09, 0.06, 1)
+        header.capLeft:Show()
+        header.capRight:SetVertexColor(0.12, 0.09, 0.06, 1)
+        header.capRight:Show()
+        header.sep:Hide()
         header.icon:Hide()
         header.label:ClearAllPoints()
-        header.label:SetPoint("LEFT", 8, 0)
+        header.label:SetPoint("CENTER", 0, 0)
+        header.label:SetWidth(170)
+        header.label:SetJustifyH("CENTER")
         header.label:SetText(section.title)
-        F.FitStatText(header.label, "GameFontNormal", 180)
-        header.label:SetTextColor(1, 0.82, 0.25)
+        F.FitStatText(header.label, "GameFontNormal", 170)
+        header.label:SetTextColor(1, 1, 1)
         header.value:SetText("")
         local collapsed = db.collapsed[section.title]
         header.arrow:SetText(collapsed and "+" or "-")
         header.arrow:SetTextColor(1, 0.82, 0.25)
-        header:SetScript("OnEnter", nil)
-        header:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        header:SetScript("OnEnter", function(self)
+            self.plate:SetVertexColor(0.27, 0.19, 0.11, 1)
+        end)
+        header:SetScript("OnLeave", function(self)
+            self.plate:SetVertexColor(0.20, 0.14, 0.08, 1)
+            GameTooltip:Hide()
+        end)
         header:SetScript("OnClick", function()
             db.collapsed[section.title] = not db.collapsed[section.title]
             RefreshStats()
         end)
         header:Show()
-        y = y - 26
+        y = y - 34
         if not collapsed then
-            for _, data in ipairs(section.rows) do
+            for rowIndex, data in ipairs(section.rows) do
                 index = index + 1
                 local row = F.GetStatRow(index)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", statsChild, "TOPLEFT", 6, y)
-                row:SetHeight(20)
-                row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+                row:SetHeight(24)
+                row.plate:Hide()
+                row.plateTop:Hide()
+                row.capLeft:Hide()
+                row.capRight:Hide()
+                row.sep:Show()
+                if rowIndex % 2 == 0 then
+                    row.bg:SetVertexColor(0.07, 0.05, 0.03, 0.65)
+                else
+                    row.bg:SetVertexColor(0.04, 0.03, 0.02, 0.35)
+                end
                 if data.icon then
                     row.icon:SetTexture(data.icon)
                     row.icon:Show()
                     row.label:ClearAllPoints()
-                    row.label:SetPoint("LEFT", 26, 0)
+                    row.label:SetPoint("LEFT", 32, 0)
                 else
                     row.icon:Hide()
                     row.label:ClearAllPoints()
-                    row.label:SetPoint("LEFT", 8, 0)
+                    row.label:SetPoint("LEFT", 10, 0)
                 end
-                row.label:SetText(data.label)
+                row.label:SetWidth(data.icon and 96 or 118)
+                row.label:SetJustifyH("LEFT")
+                row.label:SetText(data.label .. ":")
                 F.FitStatText(row.label, "GameFontNormal",
-                    data.icon and 84 or 104)
-                row.label:SetTextColor(0.92, 0.85, 0.65)
+                    data.icon and 96 or 118)
+                row.label:SetTextColor(1, 0.82, 0)
                 row.value:SetText(data.value)
-                F.FitStatText(row.value, "GameFontHighlightSmall", 92)
+                F.FitStatText(row.value, "GameFontHighlight", 84)
                 if data.color then
                     row.value:SetTextColor(data.color[1], data.color[2],
                         data.color[3])
@@ -2434,10 +2500,10 @@ RefreshStats = function()
                     GameTooltip:Hide()
                 end)
                 row:Show()
-                y = y - 21
+                y = y - 24
             end
         end
-        y = y - 6
+        y = y - 10
     end
     for i = index + 1, #statRows do
         statRows[i]:Hide()
@@ -6462,6 +6528,24 @@ function F.CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
     return button
 end
 
+-- Refresh both player portraits: the clean one in the
+-- header and the face on the Character tab button (which
+-- replaces the generic head icon). Called on show, on
+-- PLAYER_PORTRAIT_UPDATE and after shapeshift settles, so
+-- the tab face always matches the current form/helm.
+function F.RefreshPortraits()
+    if frame and frame.portrait then
+        SetPortraitTexture(frame.portrait, "player")
+    end
+    local tab = tabButtons.character
+    if tab and tab.portraitTexture then
+        SetPortraitTexture(tab.portraitTexture, "player")
+        -- Full portrait, no icon-style crop: SetPortraitTexture
+        -- already frames the face, cropping would cut it.
+        tab.portraitTexture:SetTexCoord(0, 1, 0, 1)
+    end
+end
+
 function F.CreateTabButton(parent, key, icon, x, tooltip)
     local button = CreateFrame("Button", nil, parent)
     button:SetWidth(28)
@@ -6478,8 +6562,16 @@ function F.CreateTabButton(parent, key, icon, x, tooltip)
     local texture = button:CreateTexture(nil, "ARTWORK")
     texture:SetPoint("TOPLEFT", 3, -3)
     texture:SetPoint("BOTTOMRIGHT", -3, 3)
-    texture:SetTexture(icon)
-    texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if key == "character" then
+        -- The player's own face instead of a generic head
+        -- icon; refreshed by F.RefreshPortraits.
+        button.portraitTexture = texture
+        SetPortraitTexture(texture, "player")
+        texture:SetTexCoord(0, 1, 0, 1)
+    else
+        texture:SetTexture(icon)
+        texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
     button:SetScript("OnClick", function() F.SelectTab(key) end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -6704,7 +6796,7 @@ function F.CreateMainFrame()
     end)
     frame:SetScript("OnShow", function()
         F.SyncSecureUseButtons()
-        SetPortraitTexture(frame.portrait, "player")
+        F.RefreshPortraits()
         F.RefreshModel()
         F.SelectTab(F.GetDB().tab or "character", true)
     end)
@@ -6823,10 +6915,7 @@ function F.ScheduleModelRefresh()
                 if frame and frame:IsShown() then
                     F.RefreshModel()
                     F.RefreshAll()
-                    if frame.portrait then
-                        SetPortraitTexture(frame.portrait,
-                            "player")
-                    end
+                    F.RefreshPortraits()
                 end
             else
                 remaining[#remaining + 1] = delay
@@ -6912,8 +7001,8 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             F.CreateMainFrame()
         end
     end
-    if event == "PLAYER_PORTRAIT_UPDATE" and frame and frame.portrait then
-        SetPortraitTexture(frame.portrait, "player")
+    if event == "PLAYER_PORTRAIT_UPDATE" then
+        F.RefreshPortraits()
     end
     if event == "UPDATE_SHAPESHIFT_FORM" or
         event == "UPDATE_SHAPESHIFT_FORMS" or
