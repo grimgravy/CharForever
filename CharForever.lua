@@ -1,10 +1,10 @@
--- CharForever 1.4.13
+-- CharForever 1.4.14
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.13"
+local VERSION = "1.4.14"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -2594,7 +2594,7 @@ function F.GetReputationRow(index)
 
     row:SetScript("OnEnter", function(self)
         if not self.isSelected and not self.isHeader then
-            self:SetBackdropColor(0.14, 0.11, 0.07, 0.95)
+            self:SetBackdropColor(0.14, 0.11, 0.07, 1)
         end
         if self.tooltipText then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -2811,8 +2811,8 @@ function F.RefreshReputation()
                 row:SetBackdropBorderColor(1, 0.82, 0.25, 1)
                 row.label:SetTextColor(1, 1, 1)
             else
-                row.baseColor = { 0.04, 0.035, 0.025, 0.65 }
-                row:SetBackdropBorderColor(0.20, 0.16, 0.10, 0.6)
+                row.baseColor = { 0.04, 0.035, 0.025, 1 }
+                row:SetBackdropBorderColor(0.20, 0.16, 0.10, 1)
             end
             row.plus:Hide()
             y = y - 33
@@ -2884,6 +2884,20 @@ function F.CreateReputationPanel(parent)
     panel:SetWidth(676)
     panel:SetHeight(420)
     F.ApplyPanelSkin(panel)
+    -- Fully opaque, above the paperdoll: the shared panel
+    -- skin is translucent (alpha 0.92), which let the 3D
+    -- model and equipment icons bleed through the faction
+    -- list. The paperdoll is also hidden while this view is
+    -- open (UpdatePaperdollVisibility); this solid layer is
+    -- the belt to that suspenders.
+    panel:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    panel:SetFrameLevel(30)
+    local panelBg = panel:CreateTexture(nil, "BACKGROUND")
+    panelBg:SetPoint("TOPLEFT", panel, "TOPLEFT", 3, -3)
+    panelBg:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -3, 3)
+    panelBg:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    panelBg:SetVertexColor(0.03, 0.025, 0.02, 1)
     -- Mouse enabled so clicks cannot fall through to the
     -- paperdoll/model underneath; dragging the panel (or its
     -- title bar) still moves the window.
@@ -2943,6 +2957,7 @@ function F.CreateReputationPanel(parent)
     listFrame:SetWidth(408)
     listFrame:SetHeight(368)
     F.ApplyPanelSkin(listFrame)
+    listFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
     listFrame:EnableMouse(true)
     local scroll = CreateFrame("ScrollFrame",
         "CharForeverReputationScroll", listFrame,
@@ -2968,6 +2983,7 @@ function F.CreateReputationPanel(parent)
     detailFrame:SetWidth(248)
     detailFrame:SetHeight(368)
     F.ApplyPanelSkin(detailFrame)
+    detailFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
     detailFrame:EnableMouse(true)
 
     local detail = {}
@@ -3871,6 +3887,30 @@ function F.RefreshAll()
     end
 end
 
+-- The full-width Reputation view replaces the paperdoll:
+-- hide the doll (model, equipment slots, swap arrows) and
+-- the model button row while it is open, instead of merely
+-- covering them with a translucent panel -- the model and
+-- item icons bled through the faction list. Title/class
+-- are children of the window anchored to the doll, so they
+-- stay visible in the header. Plain frames only; the
+-- secure use overlays already fade/disable via
+-- SyncSecureUseButtons.
+function F.UpdatePaperdollVisibility()
+    local covered = currentTab == "reputation" and
+        F.GetDB().sidePanelOpen
+    if dollFrame then
+        if covered then dollFrame:Hide() else dollFrame:Show() end
+    end
+    if modelButtonRow then
+        if covered then
+            modelButtonRow:Hide()
+        else
+            modelButtonRow:Show()
+        end
+    end
+end
+
 function F.SelectTab(tab, keepSidePanel)
     currentTab = tab
     F.GetDB().tab = tab
@@ -3902,6 +3942,7 @@ function F.SelectTab(tab, keepSidePanel)
             button:SetBackdropColor(0.08, 0.06, 0.04, 1)
         end
     end
+    F.UpdatePaperdollVisibility()
     F.RefreshAll()
     F.SyncSecureUseButtons()
 end
@@ -3947,6 +3988,7 @@ F.ApplySidePanel = function(open)
     if expandText then
         expandText:SetText(open and "<" or ">")
     end
+    F.UpdatePaperdollVisibility()
     F.SyncSecureUseButtons()
 end
 

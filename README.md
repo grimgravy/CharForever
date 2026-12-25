@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.13
+Version: 1.4.14
 
 ## Install
 
@@ -337,3 +337,14 @@ the list (Alt+click a list item equips it).
   are selectable too. The secure trinket/tabard overlays
   fade/disable while the reputation view covers the
   paperdoll, and swap/Alt popups close when entering it.
+  The paperdoll, model and model buttons are hidden while
+  this view is open and its background is fully opaque, so
+  nothing bleeds through the faction list.
+
+- 1.4.14: Reputation view no longer shows the paperdoll
+  through the faction list. The doll (3D model, equipment
+  slots, swap arrows) and the model button row are hidden
+  while the full-width reputation view is open (restored
+  on other tabs and when the side panel collapses), and
+  the reputation panel, list, detail and faction rows are
+  fully opaque instead of translucent.
