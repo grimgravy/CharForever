@@ -1,10 +1,17 @@
--- CharForever 1.4.41
+-- CharForever 1.4.42
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.41"
+local VERSION = "1.4.42"
+-- 1.4.42 (Alan: hovering a mount/pet already selected
+-- it, so he could not click to select and just look at
+-- it): Pets & Mounts grid hover now only shows the
+-- tooltip -- it never changes the selection or the 3D
+-- preview. A plain click selects and previews only
+-- (no summon); double-click, the Summon/Dismiss button
+-- or Random summons/dismisses.
 -- 1.4.41 (Alan: Pets/Mounts "tem como por nesse
 -- estilo" -- retail / WoW Forever Collections): the
 -- Pets & Mounts tab is now a full-width Collections
@@ -7313,10 +7320,12 @@ end
 -- in the retail / WoW Forever style (1.4.41): Pets and
 -- Mounts tabs with counts and a name search over an icon
 -- grid on the left, a large 3D preview of the selected
--- companion/mount on the right. Hovering previews only;
--- summoning/dismissing happens only on a click (grid
--- icon, Summon/Dismiss or Random button), never from
--- search, tab switches, hover or timers. Drag an icon to
+-- companion/mount on the right. Hovering only shows the
+-- tooltip; a plain click selects/previews without
+-- summoning, and summoning/dismissing happens only on
+-- double-click, the Summon/Dismiss button or Random,
+-- never from search, tab switches, hover or timers.
+-- Drag an icon to
 -- put it on an action bar. All 3.3.5 APIs are guarded.
 
 local skillRows = {}
@@ -8197,7 +8206,13 @@ function F.GetPetButton(index)
     button.label:SetJustifyV("TOP")
     button.label:SetTextColor(0.92, 0.85, 0.65)
     button:RegisterForDrag("LeftButton")
+    -- 1.4.42: plain click only selects/previews so Alan
+    -- can look at the mount/pet; summoning is double-click
+    -- (or the Summon/Dismiss / Random buttons).
     button:SetScript("OnClick", function(self)
+        if F.SelectPetPreview then F.SelectPetPreview(self) end
+    end)
+    button:SetScript("OnDoubleClick", function(self)
         if F.SelectPetPreview then F.SelectPetPreview(self) end
         if F.ToggleCompanion then
             F.ToggleCompanion(self.companionType,
@@ -8215,30 +8230,32 @@ function F.GetPetButton(index)
                 self.companionIndex)
         end
     end)
+    -- 1.4.42: hover is tooltip-only. It must not select,
+    -- recolor the border as selected, or change the 3D
+    -- preview -- selection happens on click.
     button:SetScript("OnEnter", function(self)
-        if F.SelectPetPreview then F.SelectPetPreview(self) end
-        self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText(self.companionName or "Pet",
             1, 0.82, 0.25)
         GameTooltip:AddLine(self.companionType == "MOUNT" and
             "Mount" or "Companion", 0.78, 0.72, 0.58)
+        GameTooltip:AddLine("Click to preview.", 1, 1, 1)
         GameTooltip:AddLine(self.summoned and
-            "Click to dismiss." or "Click to summon.", 1, 1, 1)
+            "Double-click to dismiss." or
+            "Double-click to summon.", 1, 1, 1)
         GameTooltip:AddLine("Drag to an action bar.", 0.78, 0.72, 0.58)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function(self)
         GameTooltip:Hide()
-        if F.RefreshPets then F.RefreshPets() end
     end)
     petButtons[index] = button
     return button
 end
 
 
--- Summon/dismiss shared by the grid icons and the preview
--- button. Companions may be summoned/dismissed in combat;
+-- Summon/dismiss shared by grid double-clicks and the
+-- preview button. Companions may be summoned/dismissed in combat;
 -- mounts keep the combat/flying/indoors restrictions.
 function F.ToggleCompanion(kind, index, summoned)
     if not kind or not index then return end
@@ -8334,8 +8351,9 @@ function F.UpdatePetPreview(entry, kind)
     end
 end
 
--- Hovering/clicking a grid icon selects it in the preview
+-- Clicking a grid icon selects it in the preview
 -- (remembered per section) and moves the gold border.
+-- Hover never calls this (1.4.42).
 function F.SelectPetPreview(button)
     if not button or not button.companionType then return end
     F.petSelected = F.petSelected or {}
@@ -8508,7 +8526,7 @@ F.RefreshPets = function()
             end
         else
             summary = summary ..
-                "\nHover to preview, click to summon."
+                "\nClick to preview, double-click to summon."
         end
         petsSummaryText:SetText(summary)
     end
@@ -8691,9 +8709,10 @@ end
 -- Forever). Right: large 3D preview of the selected one
 -- (drag to rotate, big icon as fallback), name, status,
 -- counts / active-pet summary and Summon/Dismiss + Random
--- buttons. Summoning is click-only: grid icon, Summon or
--- Random; hover, search and tab switches only change the
--- preview. Fully opaque; English UI text.
+-- buttons. Plain click selects/previews only; summoning
+-- is double-click, Summon or Random. Hover only shows a
+-- tooltip and never changes the selection/preview.
+-- Fully opaque; English UI text.
 function F.CreatePetsPanel(parent)
     local panel = CreateFrame("Frame", nil, parent)
     panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -88)

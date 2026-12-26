@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.41
+Version: 1.4.42
 
 ## Install
 
@@ -214,9 +214,12 @@ Version: 1.4.41
   armor and damage, like the original pet paperdoll) when
   you have one out, plus **Summon**/**Dismiss** and
   **Random Pet** / **Random Mount** for the current tab.
-  Hovering a grid icon previews it; summoning is click-only
-  (clicking a grid icon, **Summon** or **Random** -- search,
-  tab switches and hover never summon). The summoned one is
+  Hovering a grid icon only shows its tooltip -- it never
+  changes the selection or the preview. A plain click
+  selects and previews it without summoning, so you can
+  look at the mount/pet first; **double-clicking** the
+  icon, **Summon**/**Dismiss** or **Random** summons or
+  dismisses (search, tab switches and hover never summon). The summoned one is
   highlighted green, the selected one gold; companions can
   be summoned and dismissed in combat, including with
   **Random Pet**; mounts keep the combat, flying and
@@ -787,3 +790,10 @@ Version: 1.4.41
   Summon/Dismiss + Random buttons. Summoning stays
   click-only; hover, search and tab switches only
   preview/filter.
+
+- 1.4.42: Pets & Mounts grid hover no longer selects or
+  changes the 3D preview (Alan could not click to select
+  and just look at a mount/pet because hovering already
+  selected it). Hover only shows the tooltip; a plain
+  click selects/previews without summoning, and
+  double-click, Summon/Dismiss or Random summons/dismisses.
