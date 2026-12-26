@@ -1,10 +1,10 @@
--- CharForever 1.4.28
+-- CharForever 1.4.29
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.28"
+local VERSION = "1.4.29"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -298,7 +298,7 @@ function F.IsWeaponSlot(slot)
     return slot and slot >= 16 and slot <= 18
 end
 
--- Stock 3.3.5 paperdoll modifier matrix (1.4.28): plain
+-- Stock 3.3.5 paperdoll modifier matrix (1.4.29): plain
 -- left click picks up / drops, plain right click uses a
 -- trinket/tabard, Shift+left links in chat, Ctrl+left
 -- opens the dressing room, Shift+right sockets gems, and
@@ -729,28 +729,72 @@ function F.FadeWeaponSwapOverlays()
     end
 end
 
+-- 1.4.29 performance: opening the sheet (C) froze the
+-- client after 1.4.28. SyncSecureUseButtons runs several
+-- times per open (OnShow, SelectTab, Toggle) and on every
+-- equipment-slot hover, and each call re-preset the weapon
+-- swap lists: three full bag scans with GetItemInfo, three
+-- menu open/close cycles and ~70 secure-overlay attribute
+-- writes. Now the whole weapon preset is keyed by a cheap
+-- signature (bag links + equipped weapons + sheet geometry)
+-- and skipped when nothing relevant changed, and the best
+-- weapon per slot is found in ONE bag scan, not three.
+function F.WeaponPresetSignature()
+    local parts = {}
+    for slot = 16, 18 do
+        parts[#parts + 1] =
+            GetInventoryItemLink("player", slot) or "-"
+    end
+    for bag = 0, 4 do
+        for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
+            parts[#parts + 1] =
+                GetContainerItemLink(bag, bagSlot) or "-"
+        end
+    end
+    if frame then
+        parts[#parts + 1] = tostring(math.floor(
+            (frame:GetLeft() or 0) * 10))
+        parts[#parts + 1] = tostring(math.floor(
+            (frame:GetTop() or 0) * 10))
+        parts[#parts + 1] = tostring(frame:GetScale() or 1)
+        parts[#parts + 1] = tostring(frame:GetWidth() or 0)
+    end
+    return table.concat(parts, "\031")
+end
+
 function F.SyncSecureWeaponButtons()
     if InCombatLockdown() then return end
     local dollCovered = (currentTab == "reputation" or
         currentTab == "skills" or
         currentTab == "currency") and F.GetDB().sidePanelOpen
     local open = frame and frame:IsShown() and not dollCovered
+    local signature = F.WeaponPresetSignature()
+    if signature == F.weaponPresetSignature and
+        open == F.weaponPresetOpen then
+        return
+    end
+    F.weaponPresetSignature = signature
+    F.weaponPresetOpen = open
+    -- Best bag weapon for slots 16/17/18 in a single scan.
+    local best = {}
+    if F.BestBagWeapons then best = F.BestBagWeapons() end
     for slot = 16, 18 do
         local overlay = secureWeaponButtons[slot]
         local plain = equipButtons[slot]
         if overlay and plain then
-            local link, bag, bagSlot
-            if F.BestBagItemForSlot then
-                link, bag, bagSlot = F.BestBagItemForSlot(slot)
-            end
+            local item = best[slot]
             F.SyncSecureEquipOverlay(overlay, plain, slot,
-                bag, bagSlot, link, open and true or false,
+                item and item.bag, item and item.bagSlot,
+                item and item.link, open and true or false,
                 "MEDIUM", 1001, true, true)
         end
     end
     -- Keep the dedicated weapon swap-row presets fresh
     -- whenever the sheet is up out of combat, so a list
-    -- first opened in combat is already armed.
+    -- first opened in combat is already armed. The
+    -- signature guard above means this expensive preset
+    -- runs once per bag/equipment/geometry change, not
+    -- on every open, tab switch or slot hover.
     if open and F.PresetWeaponSwapOverlays then
         F.PresetWeaponSwapOverlays()
     end
@@ -1764,6 +1808,50 @@ function F.BestBagItemForSlot(slot)
         end
     end
     return bestLink, bestBag, bestBagSlot
+end
+
+-- Best bag alternative for all three weapon slots in one
+-- bag scan (SyncSecureWeaponButtons used to scan the bags
+-- three times per sync, on every open and slot hover).
+function F.BestBagWeapons()
+    local best = {}
+    local equipped = {}
+    for slot = 16, 18 do
+        equipped[slot] = GetInventoryItemLink("player", slot)
+    end
+    for bag = 0, 4 do
+        for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
+            local link = GetContainerItemLink(bag, bagSlot)
+            if link then
+                local _, _, quality, itemLevel, _, _, _, _,
+                    equipLoc = GetItemInfo(link)
+                local slots = equipLoc and
+                    COMPARE_EQUIP_SLOTS[equipLoc]
+                if slots then
+                    for _, slot in ipairs(slots) do
+                        if slot >= 16 and slot <= 18 and
+                            link ~= equipped[slot] then
+                            itemLevel = itemLevel or 0
+                            quality = quality or 0
+                            local cur = best[slot]
+                            if not cur or
+                                itemLevel > cur.itemLevel or
+                                (itemLevel == cur.itemLevel and
+                                 quality > cur.quality) then
+                                best[slot] = {
+                                    link = link, bag = bag,
+                                    bagSlot = bagSlot,
+                                    itemLevel = itemLevel,
+                                    quality = quality,
+                                }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
 end
 
 
@@ -7827,10 +7915,15 @@ function F.CreateMainFrame()
         F.CloseSwapMenu()
     end)
     frame:SetScript("OnShow", function()
-        F.SyncSecureUseButtons()
+        -- SelectTab already refreshes everything and syncs
+        -- the secure buttons; doing both here too doubled
+        -- the open cost (1.4.29 freeze on pressing C).
         F.RefreshPortraits()
         F.RefreshModel()
-        F.SelectTab(F.GetDB().tab or "character", true)
+        local tab = F.openingTab or F.GetDB().tab or
+            "character"
+        F.openingTab = nil
+        F.SelectTab(tab, true)
     end)
     F.RestorePosition()
     F.SyncSecureUseButtons()
@@ -7858,11 +7951,16 @@ function F.ToggleCharForever(tab)
     pendingShowTab = nil
     if frame:IsShown() and (not tab or tab == currentTab) then
         F.HideCharForever()
-    else
-        F.RestorePosition()
-        frame:Show()
+    elseif frame:IsShown() then
         if tab then F.SelectTab(tab) end
-        F.SyncSecureUseButtons()
+    else
+        -- OnShow selects the requested tab and syncs once;
+        -- re-selecting here after Show() refreshed the
+        -- whole sheet (and re-preset weapon lists) twice
+        -- per C press.
+        F.RestorePosition()
+        F.openingTab = tab
+        frame:Show()
     end
 end
 

@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.28
+Version: 1.4.29
 
 ## Install
 
@@ -538,3 +538,14 @@ Version: 1.4.28
   different weapon than the label shows. Stock
   shortcuts unchanged; `/charforever debug` also shows
   preset swap-list rows.
+
+- 1.4.29: fixed the freeze when pressing C to open the
+  sheet after 1.4.28. The weapon swap-list preset (three
+  bag scans, three menu open/close cycles, ~70 secure
+  overlay writes) ran on every open, tab switch and
+  equipment-slot hover, and opening refreshed the whole
+  sheet twice. The preset is now cached by a bag/
+  equipment/geometry signature and runs once per change,
+  the best weapon per slot is found in one bag scan, and
+  opening selects/refreshes once. Weapon swap in combat
+  and stock shortcuts unchanged.
