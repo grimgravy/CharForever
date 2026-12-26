@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.35
+Version: 1.4.36
 
 ## Install
 
@@ -48,19 +48,27 @@ Version: 1.4.35
   weapons) open a dark/gold list of equippable bag items for
   that slot, icon + quality-colored name, scrollable; plain
   or **Alt+left-click** an item to equip it. Works on empty
-  slots too. **Alt+left-click** any equipment slot opens the
-  same list, with a **Place In Bags** button under it to
-  remove the equipped item into your bags, like the original
-  character panel.
-  Click elsewhere or press Esc to close. In combat only weapon
-  swaps are allowed: weapon lists are preset out of combat
-  automatically, so a list first opened during combat (any
-  form, e.g. bear) plain-clicks its weapon in through a preset
-  secure button. Opening the list re-arms every row securely
-  (the swap arrow click and the weapon slot click both Show
-  the preset row buttons), so the list is armed on every
-  open with no modifier tap; in combat a weapon list shows
-  only the 10 preset rows and does not scroll. Bags changing
+  slots too. **Holding Alt alone** over any equipment slot
+  (weapons, trinkets, tabard, ammo and armor alike) opens
+  the same list with no click, like the original character
+  panel; moving the mouse to another slot with Alt still
+  held switches the list to that slot, and releasing Alt
+  while the mouse is over the slot or inside the list keeps
+  it open to click. It closes a moment after the mouse
+  leaves slot+list, on Esc, on clicking outside the sheet,
+  or after picking an item / **Place In Bags** (the button
+  under the list that removes the equipped item into your
+  bags). **Alt+left-click** a slot still toggles the list.
+  In combat only weapon swaps are allowed: weapon lists are
+  preset out of combat automatically, so a list first opened
+  during combat (any form, e.g. bear) -- by holding Alt over
+  the weapon slot, the swap arrow or Alt+left-click --
+  plain-clicks its weapon in through a preset secure
+  button; the Alt press / slot hover re-arms every row
+  securely, with no extra modifier tap. In combat a weapon
+  list shows only the 10 preset rows and does not scroll,
+  and armor/trinket/tabard/ammo rows and Place In Bags
+  refuse with a chat message (weapons only). Bags changing
   in combat un-arms the affected rows (chat message) instead
   of equipping a different weapon than the label shows.
 - Shortcuts match the original WoW 3.3.5 paperdoll defaults,
@@ -76,7 +84,7 @@ Version: 1.4.35
   shows the comparison tooltip (the item on your cursor, or the
   best alternative for that slot from your bags) with the stat
   change versus the equipped item (green arrow, like the default
-  sheet), and **Alt+left-click** a slot to swap the item or
+  sheet), and **holding Alt** over a slot to swap the item or
   remove it with **Place In Bags**, like the original character
   panel (CharForever only; BagForever has no Alt function).
   Combined modifiers (for example Alt+Shift) do nothing instead
@@ -94,10 +102,11 @@ Version: 1.4.35
   preset out of combat; plain-click again toggles back. The
   button stays armed (faded) while the sheet is closed, so
   opening the sheet during combat — in any form, e.g. bear —
-  and left-clicking or Alt+left-clicking the weapon slot works.
-  Out of combat Alt+left-click on a weapon slot opens the
-  swap/remove list instead; removing a weapon in combat is
-  blocked with a chat message (swap it instead).
+  and left-clicking or Alt+left-clicking the weapon slot works,
+  as does holding Alt over the slot and clicking a weapon in
+  the flyout list. Out of combat holding Alt over a weapon
+  slot opens the swap/remove list; removing a weapon in
+  combat is blocked with a chat message (swap it instead).
   Out of combat plain click/drag on the weapon slot is stock
   pickup, and Shift/Ctrl clicks link / dress up / socket as
   above, in combat too. If you hovered the slot's spot while
@@ -642,3 +651,29 @@ Version: 1.4.35
   so the matching mouse-up and the outside-click catcher
   do not close the list again. Pressing Alt also lights
   up the swap arrows. Weapon swap in combat is unchanged.
+
+- 1.4.36: holding Alt alone over an equipment slot opens
+  the swap/remove flyout, like the original panel (Alan:
+  CharForever needed Alt+left-click, and the weapon could
+  not be changed in combat through the box). No click is
+  needed to open; moving to another slot with Alt held
+  switches the flyout, releasing Alt over the slot or
+  inside the flyout keeps it open to click, and it closes
+  a moment after the mouse leaves slot+flyout (Esc, click
+  outside, row click and Place In Bags still close it;
+  Alt+left-click remains a toggle, arrows unchanged). The
+  flyout anchors on the swap arrow, the exact geometry
+  the weapon rows were preset at, and the Alt press / slot
+  hover re-Shows the preset secure weapon rows through
+  the weapon slot overlays' existing modifier/enter
+  snippets -- no new state drivers (1.4.32 freeze) -- so
+  clicking a weapon row swaps in combat, bear form and
+  sheet-opened-in-combat included. Armor/trinket/tabard/
+  ammo flyouts open in combat too, but their rows now run
+  a [nocombat] macro and refuse with the weapons-only
+  message, as does Place In Bags. The outside-click
+  catcher moved below the sheet so it no longer blocks
+  slot hover or trinket right-click while the flyout is
+  open. Shift compare/link/socket, Ctrl dress-up,
+  right-click trinket/tabard use and plain pickup/drag
+  are unchanged; Alt+Shift/Ctrl still do nothing.
