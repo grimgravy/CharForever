@@ -1,10 +1,35 @@
--- CharForever 1.4.54
+-- CharForever 1.4.55
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.54"
+local VERSION = "1.4.55"
+-- 1.4.55: full audit fixes, no behavior change to the
+-- stock click matrix, Alt flyout, in-combat weapon swap,
+-- Pet tab classes, resistance colors or the 1.4.44
+-- Metamorphosis fix. UNIT_* / portrait events for other
+-- units (target, raid, ...) no longer schedule a sheet
+-- refresh, and pet health/power events only refresh
+-- while the Pet tab is up; pet-bar cooldown refreshes
+-- coalesce through the scheduler instead of rebuilding
+-- the bar (and re-syncing its secure overlays) on every
+-- SPELL_UPDATE_COOLDOWN / BAG_UPDATE_COOLDOWN; clicking
+-- an armor/trinket/tabard/ammo flyout row in combat now
+-- prints the weapons-only message and keeps the list
+-- open, like the plain row and Place In Bags, instead
+-- of silently closing it through the secure overlay;
+-- Titles and set-icon picker hover-leave recolor only
+-- (no full title scan / grid rebuild per hover), known
+-- titles are cached until KNOWN_TITLES_UPDATE, and set
+-- icon hover reuses the entry RefreshSets computed
+-- instead of rescanning every set; equipping an own
+-- equipment set refuses while the cursor holds an item,
+-- so the pickup sequence cannot swap/bag the held item;
+-- the weapon preset signature uses effective scale, so
+-- a UI-scale change re-presets the overlays, and a
+-- preset error can no longer leave the sheet shown at
+-- alpha 0 with presettingSwap stuck on.
 -- 1.4.54 (Alan: standard game pieces are still
 -- missing, e.g. the Hunter ability that uses food
 -- as a reagent to feed the pet): the Pet tab now
@@ -1270,7 +1295,8 @@ function F.WeaponPresetSignature()
             tostring(math.floor((frame:GetLeft() or 0) * 10)) ..
             "\031" ..
             tostring(math.floor((frame:GetTop() or 0) * 10)) ..
-            "\031" .. tostring(frame:GetScale() or 1) ..
+            "\031" ..
+            tostring(frame:GetEffectiveScale() or 1) ..
             "\031" .. tostring(frame:GetWidth() or 0)
     end
     return bagPart
@@ -1830,7 +1856,17 @@ function F.GetSwapRow(index)
     overlay:SetScript("PreClick", function(self, mouseButton)
         if F.IsPlainLeftClick(mouseButton) or
             F.IsAltLeftClick(mouseButton) then
-            F.SecureEquipPreClick(self)
+            if InCombatLockdown() and
+                not F.IsWeaponSlot(swapSlot) then
+                -- 1.4.55: the [nocombat] macro no-ops, so
+                -- say why and keep the list open, like
+                -- the plain row (EquipBagItem) and Place
+                -- In Bags; PostClick must not close it.
+                F.Print("You cannot change armor in " ..
+                    "combat. Weapons only.")
+            else
+                F.SecureEquipPreClick(self)
+            end
         elseif mouseButton == "LeftButton" and row.link then
             -- Modified clicks are secure noops; forward the
             -- stock bag actions (Shift link, Ctrl dress up).
@@ -1847,6 +1883,10 @@ function F.GetSwapRow(index)
     overlay:SetScript("PostClick", function(self, mouseButton)
         if F.IsPlainLeftClick(mouseButton) or
             F.IsAltLeftClick(mouseButton) then
+            if InCombatLockdown() and
+                not F.IsWeaponSlot(swapSlot) then
+                return
+            end
             F.SecureEquipPostClick(self)
             F.CloseSwapMenu()
         end
@@ -2331,62 +2371,73 @@ function F.PresetWeaponSwapOverlays()
         frame:Show()
     end
     if not F.weaponPool then F.weaponPool = {} end
-    for slot = 16, 18 do
-        local arrow = swapArrows[slot]
-        if arrow then
-            F.OpenSwapMenu(slot, arrow, arrow.side)
-            -- Pool every candidate (top 20) plus the
-            -- equipped weapon as preset name macros on
-            -- the weapon-slot overlay, so a row click in
-            -- combat equips the labelled weapon even
-            -- after bags move or the list re-sorts, and
-            -- the swapped-out weapon can be clicked back
-            -- in from the list.
-            local pool = {}
-            local function PoolItem(link)
-                if not link then return end
-                local id = string.match(link, "item:(%d+)")
-                local name = F.ItemInfo(link)
-                if id and name and not pool[id] then
-                    pool[id] = true
-                end
-            end
-            for index = 1,
-                math.min(20, #(F.swapItems or {})) do
-                PoolItem(F.swapItems[index].link)
-            end
-            PoolItem(GetInventoryItemLink("player", slot))
-            local slotOverlay = secureWeaponButtons[slot]
-            if slotOverlay and slotOverlay.targetSlot then
-                -- Re-seat the slot overlay too while the
-                -- sheet geometry is computable (it may
-                -- have been synced while hidden).
-                F.SyncSecureEquipOverlay(slotOverlay,
-                    equipButtons[slot], slot,
-                    slotOverlay.bag, slotOverlay.bagSlot,
-                    slotOverlay.expectedLink, wasShown,
-                    "MEDIUM", 1001, true, true)
-            end
-            if slotOverlay then
-                for id in pairs(F.weaponPool[slot] or {}) do
-                    if not pool[id] then
-                        slotOverlay:SetAttribute(
-                            "cfn" .. id, nil)
+    -- 1.4.55: an error mid-preset must not leave the
+    -- sheet shown at alpha 0, the swap menu open or
+    -- presettingSwap stuck on (which silently disabled
+    -- every later preset and the Alt flyout).
+    local presetOk, presetErr = pcall(function()
+        for slot = 16, 18 do
+            local arrow = swapArrows[slot]
+            if arrow then
+                F.OpenSwapMenu(slot, arrow, arrow.side)
+                -- Pool every candidate (top 20) plus the
+                -- equipped weapon as preset name macros on
+                -- the weapon-slot overlay, so a row click in
+                -- combat equips the labelled weapon even
+                -- after bags move or the list re-sorts, and
+                -- the swapped-out weapon can be clicked back
+                -- in from the list.
+                local pool = {}
+                local function PoolItem(link)
+                    if not link then return end
+                    local id = string.match(link, "item:(%d+)")
+                    local name = F.ItemInfo(link)
+                    if id and name and not pool[id] then
+                        pool[id] = true
                     end
                 end
-                for id in pairs(pool) do
-                    local name = F.ItemInfo(
-                        "item:" .. id)
-                    if name then
-                        slotOverlay:SetAttribute("cfn" .. id,
-                            "/equipslot [combat] " .. slot ..
-                            " " .. name)
+                for index = 1,
+                    math.min(20, #(F.swapItems or {})) do
+                    PoolItem(F.swapItems[index].link)
+                end
+                PoolItem(GetInventoryItemLink("player", slot))
+                local slotOverlay = secureWeaponButtons[slot]
+                if slotOverlay and slotOverlay.targetSlot then
+                    -- Re-seat the slot overlay too while the
+                    -- sheet geometry is computable (it may
+                    -- have been synced while hidden).
+                    F.SyncSecureEquipOverlay(slotOverlay,
+                        equipButtons[slot], slot,
+                        slotOverlay.bag, slotOverlay.bagSlot,
+                        slotOverlay.expectedLink, wasShown,
+                        "MEDIUM", 1001, true, true)
+                end
+                if slotOverlay then
+                    for id in pairs(F.weaponPool[slot] or {}) do
+                        if not pool[id] then
+                            slotOverlay:SetAttribute(
+                                "cfn" .. id, nil)
+                        end
+                    end
+                    for id in pairs(pool) do
+                        local name = F.ItemInfo(
+                            "item:" .. id)
+                        if name then
+                            slotOverlay:SetAttribute("cfn" .. id,
+                                "/equipslot [combat] " .. slot ..
+                                " " .. name)
+                        end
                     end
                 end
+                F.weaponPool[slot] = pool
+                F.CloseSwapMenu()
             end
-            F.weaponPool[slot] = pool
-            F.CloseSwapMenu()
         end
+    end)
+    if not presetOk then
+        F.CloseSwapMenu()
+        F.Print("Weapon preset failed: " ..
+            tostring(presetErr))
     end
     if not wasShown then
         frame:Hide()
@@ -2396,7 +2447,8 @@ function F.PresetWeaponSwapOverlays()
     F.FadeWeaponSwapOverlays()
     F.weaponPresetDoneSignature =
         F.WeaponPresetSignature()
-    if reopenSlot and wasShown and reopenAnchor then
+    if presetOk and reopenSlot and wasShown and
+        reopenAnchor then
         F.OpenSwapMenu(reopenSlot, reopenAnchor,
             reopenSide, reopenAlt)
     end
@@ -2755,7 +2807,7 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
     if not items then
         items = {}
         for bag = 0, 4 do
-            for bagSlot = 1, GetContainerNumSlots(bag) do
+            for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
                 local link = GetContainerItemLink(bag, bagSlot)
                 if link then
                     local name, quality, itemLevel, equipLoc,
@@ -6222,7 +6274,7 @@ function F.FindBagItem(link)
     local wantedID = F.ItemIDFromLink(link)
     local idMatchBag, idMatchSlot
     for bag = 0, 4 do
-        for bagSlot = 1, GetContainerNumSlots(bag) do
+        for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
             local bagLink = GetContainerItemLink(bag, bagSlot)
             if bagLink then
                 if bagLink == link then
@@ -6272,6 +6324,13 @@ function F.EquipSelectedSet()
         -- the weapon slot is the in-combat swap path.
         F.Print("Equipment sets cannot be equipped in " ..
             "combat. Plain-click a weapon slot to swap it.")
+        return
+    end
+    if CursorHasItem() then
+        -- The pickup sequence below would swap the held
+        -- item into a slot / bag it; refuse like Place
+        -- In Bags does.
+        F.Print("Put down what you are holding first.")
         return
     end
     local missing = {}
@@ -6736,7 +6795,11 @@ function F.GetSetIconButton(index)
         F.RefreshSets()
     end)
     button:SetScript("OnEnter", function(self)
-        local set = F.GetDisplayedSets()[self.setIndex]
+        -- 1.4.55: reuse the entry RefreshSets computed;
+        -- rescanning every displayed (Blizzard) set and
+        -- its item IDs on each hover was pure waste.
+        local set = self.setEntry or
+            F.GetDisplayedSets()[self.setIndex]
         if not set then return end
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         if set.source == "blizzard" and
@@ -6824,6 +6887,7 @@ F.RefreshSets = function()
     for index, set in ipairs(sets) do
         local button = F.GetSetIconButton(index)
         button.setIndex = index
+        button.setEntry = set
         local column = (index - 1) % 5
         local row = math.floor((index - 1) / 5)
         button:ClearAllPoints()
@@ -7385,8 +7449,17 @@ function F.CreateSetIconPicker()
                 self:SetBackdropBorderColor(0.92, 0.85, 0.65, 1)
             end
         end)
-        button:SetScript("OnLeave", function()
-            F.RefreshPickerGrid()
+        button:SetScript("OnLeave", function(self)
+            -- 1.4.55: recolor this button only; leaving
+            -- an icon used to rebuild all 80 grid buttons.
+            if self.entry and self.entry.texture ==
+                pickerSelectedTexture then
+                self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+                self:SetBackdropColor(0.25, 0.19, 0.07, 1)
+            else
+                self:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+                self:SetBackdropColor(0.08, 0.06, 0.04, 1)
+            end
         end)
         pickerButtons[slot] = button
     end
@@ -7540,6 +7613,12 @@ function F.FormatTitleName(titleID)
 end
 
 function F.GetKnownTitles()
+    -- 1.4.55: cached until KNOWN_TITLES_UPDATE (event
+    -- handler clears F.knownTitlesCache); the scan walks
+    -- every title ID with pcall and ran on each refresh.
+    if F.knownTitlesCache then
+        return F.knownTitlesCache
+    end
     local titles = {}
     if type(GetNumTitles) ~= "function" or
         type(IsTitleKnown) ~= "function" or
@@ -7566,6 +7645,10 @@ function F.GetKnownTitles()
         if aName == bName then return a.id < b.id end
         return aName < bName
     end)
+    -- Do not cache a not-yet-loaded title list.
+    if maxID and maxID > 0 then
+        F.knownTitlesCache = titles
+    end
     return titles
 end
 
@@ -7618,8 +7701,16 @@ function F.GetTitleRow(index)
     button:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
     end)
-    button:SetScript("OnLeave", function()
-        F.RefreshTitles()
+    button:SetScript("OnLeave", function(self)
+        -- 1.4.55: recolor only; leaving a title row used
+        -- to rescan every known title (RefreshTitles).
+        if self.isCurrent then
+            self:SetBackdropBorderColor(1, 0.82, 0.25, 1)
+            self:SetBackdropColor(0.25, 0.19, 0.07, 1)
+        else
+            self:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+            self:SetBackdropColor(0.08, 0.06, 0.04, 1)
+        end
     end)
     titleRows[index] = button
     return button
@@ -7637,6 +7728,7 @@ F.RefreshTitles = function()
         local button = F.GetTitleRow(index)
         button.titleID = entry.id
         button.titleName = entry.name
+        button.isCurrent = entry.id == currentID
         button:ClearAllPoints()
         button:SetPoint("TOPLEFT", titlesChild, "TOPLEFT",
             6, -8 - (index - 1) * 32)
@@ -11288,8 +11380,16 @@ local function RefreshSchedulerUpdate(self)
             F.RefreshPets()
         end
     end
+    if pending.petbar and now >= pending.petbar then
+        pending.petbar = nil
+        if shown and currentTab == "pet" and
+            F.RefreshPetAbilities then
+            F.RefreshPetAbilities()
+        end
+    end
     if not pending.model and not pending.equipment and
-        not pending.all and not pending.pets then
+        not pending.all and not pending.pets and
+        not pending.petbar then
         F.pendingRefresh = nil
         F.refreshTimerArmed = nil
         self:SetScript("OnUpdate", nil)
@@ -11332,15 +11432,58 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         event == "SPELL_UPDATE_COOLDOWN" or
         event == "PET_BAR_UPDATE_COOLDOWN" then
         if frame and frame:IsShown() then
-            if currentTab == "pet" and
+            -- 1.4.55: coalesce pet-bar cooldown refreshes
+            -- (SPELL_UPDATE_COOLDOWN fires on every GCD);
+            -- BAG_UPDATE_COOLDOWN only moves equipment
+            -- cooldowns, never the pet bar.
+            if event ~= "BAG_UPDATE_COOLDOWN" and
+                currentTab == "pet" and
                 F.RefreshPetAbilities then
-                F.RefreshPetAbilities()
+                F.ScheduleRefresh("petbar", 0.1)
             end
             if event ~= "PET_BAR_UPDATE_COOLDOWN" then
                 F.ScheduleRefresh("equipment", 0.15)
             end
         end
         return
+    end
+    -- 1.4.55: unit events for anyone but player/pet
+    -- (target, raid, focus, ...) used to fall through to
+    -- the bottom ScheduleRefresh("all"), rebuilding the
+    -- sheet every 0.15s while it was open in a raid.
+    -- Pet-only stat/health/power events likewise only
+    -- refresh while the Pet tab is up; they still mark
+    -- the panel dirty for the next tab open.
+    if event == "UNIT_STATS" or
+        event == "UNIT_ATTACK_POWER" or
+        event == "UNIT_RANGED_ATTACK_POWER" or
+        event == "UNIT_DAMAGE" or
+        event == "UNIT_ATTACK_SPEED" or
+        event == "UNIT_RESISTANCES" or
+        event == "UNIT_MAXHEALTH" or
+        event == "UNIT_MAXMANA" or
+        event == "UNIT_HEALTH" or
+        event == "UNIT_POWER" or
+        event == "UNIT_MANA" or
+        event == "UNIT_ENERGY" or
+        event == "UNIT_FOCUS" or
+        event == "UNIT_NAME_UPDATE" or
+        event == "PLAYER_PORTRAIT_UPDATE" or
+        event == "UNIT_DISPLAYPOWER" or
+        event == "UNIT_MODEL_CHANGED" then
+        if arg1 ~= "player" and arg1 ~= "pet" then
+            return
+        end
+        if arg1 == "pet" and
+            event ~= "UNIT_MODEL_CHANGED" and
+            not (frame and frame:IsShown() and
+                currentTab == "pet") then
+            F.panelDirty = true
+            return
+        end
+    end
+    if event == "KNOWN_TITLES_UPDATE" then
+        F.knownTitlesCache = nil
     end
     -- 1.4.45: bag/equipment changes bump the bag version
     -- (invalidates weapon-signature / flyout-list caches)

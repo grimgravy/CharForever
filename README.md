@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.54
+Version: 1.4.55
 
 ## Install
 
@@ -877,6 +877,22 @@ Version: 1.4.54
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.55: full audit fixes, no stock-behavior change
+  (click matrix, Alt flyout, in-combat weapon swap, Pet
+  tab classes, resistance colors and the Metamorphosis
+  fix untouched). Unit events for other units (target,
+  raid, ...) no longer refresh the sheet, pet events
+  only refresh on the Pet tab, and pet-bar cooldown
+  refreshes coalesce instead of rebuilding on every
+  cooldown event. Clicking an armor/trinket/tabard/ammo
+  flyout row in combat now prints the weapons-only
+  message and keeps the list open instead of silently
+  closing it. Titles/picker hover-leave recolors only,
+  known titles are cached, set-icon hover no longer
+  rescans every set, equipping an own set refuses while
+  the cursor holds an item, a UI-scale change re-presets
+  the weapon overlays, and a weapon-preset error can no
+  longer leave the sheet invisible/stuck.
 - 1.4.54: the Pet tab now carries the stock pet
   action bar (slots 1-10: Attack/Follow/Stay, the
   pet's abilities and its stance, stock tooltips,
