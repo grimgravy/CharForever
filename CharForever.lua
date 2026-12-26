@@ -1,10 +1,38 @@
--- CharForever 1.4.55
+-- CharForever 1.4.56
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.55"
+local VERSION = "1.4.56"
+-- 1.4.56 (Alan photo: nameplates on for friendly
+-- units and enemy units/pets/guardians/totems --
+-- how do the addons behave in combat with that on):
+-- neither addon scans nameplates or registers
+-- mouseover/nameplate events, so the plates
+-- themselves cost nothing here; what combat with
+-- many units does is fire a steady stream of
+-- UNIT_HEALTH / UNIT_POWER / UNIT_AURA and friends.
+-- The sheet shows max health/power only, so current
+-- health/power events for the player no longer
+-- schedule a rebuild at all (max changes still do,
+-- via UNIT_MAXHEALTH / UNIT_MAXMANA); pet health/
+-- power/aura/stat events refresh only the Pet panel
+-- (new coalesced "petpanel" kind), not header +
+-- equipment + stats; side-panel-only events
+-- (faction, currency, titles, skills, companions,
+-- sets, durability, XP, other players' pets) mark
+-- the panel dirty and refresh only while their own
+-- tab is up instead of falling through to a full
+-- sheet rebuild; SPELL_UPDATE_COOLDOWN (every GCD)
+-- no longer schedules an equipment refresh -- item
+-- cooldowns arrive via BAG_UPDATE_COOLDOWN; and
+-- full-sheet / equipment refreshes in combat are
+-- throttled to at most one per 0.5s in the
+-- scheduler, so an aura/proc stream cannot rebuild
+-- the sheet ~6x a second while it is open. Stock
+-- click matrix, Alt flyout, in-combat weapon swap,
+-- Pet tab and the Metamorphosis fix are untouched.
 -- 1.4.55: full audit fixes, no behavior change to the
 -- stock click matrix, Alt flyout, in-combat weapon swap,
 -- Pet tab classes, resistance colors or the 1.4.44
@@ -11362,16 +11390,53 @@ local function RefreshSchedulerUpdate(self)
             F.modelDirty = true
         end
     end
+    -- 1.4.56: in combat, full-sheet and equipment
+    -- refreshes run at most once per 0.5s. Aura,
+    -- proc and stat events arrive in a steady
+    -- stream with many units around; coalescing to
+    -- the earliest 0.15s deadline still rebuilt the
+    -- whole sheet ~6x a second while it was open.
+    -- A throttled refresh keeps its pending slot
+    -- with a pushed deadline, so the final state
+    -- always lands; out of combat nothing changes.
+    local lockdown = InCombatLockdown()
     local allDue = pending.all and now >= pending.all
-    if pending.equipment and now >= pending.equipment then
-        pending.equipment = nil
-        if shown and not allDue then
-            F.RefreshEquipment()
+    if allDue and lockdown and F.lastAllRefreshAt
+        and now - F.lastAllRefreshAt < 0.5 then
+        pending.all = F.lastAllRefreshAt + 0.5
+        allDue = false
+    end
+    if pending.equipment
+        and now >= pending.equipment then
+        if lockdown and not allDue
+            and F.lastEquipmentRefreshAt
+            and now - F.lastEquipmentRefreshAt < 0.5 then
+            pending.equipment =
+                F.lastEquipmentRefreshAt + 0.5
+        else
+            pending.equipment = nil
+            if shown and not allDue then
+                F.lastEquipmentRefreshAt = now
+                F.RefreshEquipment()
+            end
         end
     end
     if allDue then
         pending.all = nil
-        if shown then F.RefreshAll() end
+        if shown then
+            F.lastAllRefreshAt = now
+            F.RefreshAll()
+        end
+    end
+    if pending.petpanel and now >= pending.petpanel then
+        pending.petpanel = nil
+        if shown and currentTab == "pet"
+            and F.RefreshActivePet then
+            -- The pet panel is current again; other
+            -- tabs force a rebuild on SelectTab.
+            F.panelDirty = nil
+            F.RefreshActivePet()
+        end
     end
     if pending.pets and now >= pending.pets then
         pending.pets = nil
@@ -11389,7 +11454,7 @@ local function RefreshSchedulerUpdate(self)
     end
     if not pending.model and not pending.equipment and
         not pending.all and not pending.pets and
-        not pending.petbar then
+        not pending.petbar and not pending.petpanel then
         F.pendingRefresh = nil
         F.refreshTimerArmed = nil
         self:SetScript("OnUpdate", nil)
@@ -11441,9 +11506,33 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
                 F.RefreshPetAbilities then
                 F.ScheduleRefresh("petbar", 0.1)
             end
-            if event ~= "PET_BAR_UPDATE_COOLDOWN" then
+            -- 1.4.56: only BAG_UPDATE_COOLDOWN moves
+            -- equipment cooldown spirals (trinkets and
+            -- tabard are items). SPELL_UPDATE_COOLDOWN
+            -- fires on every GCD in combat and used to
+            -- schedule an equipment refresh each time.
+            if event == "BAG_UPDATE_COOLDOWN" then
                 F.ScheduleRefresh("equipment", 0.15)
             end
+        end
+        return
+    end
+    -- 1.4.56: current health/power only. The sheet
+    -- shows max health/power (UNIT_MAXHEALTH /
+    -- UNIT_MAXMANA below still refresh), so every
+    -- hit, heal and mana/energy/focus tick on the
+    -- player used to schedule a full rebuild for
+    -- nothing. The Pet tab does show current bars:
+    -- refresh just that panel, coalesced. Every
+    -- other unit (target, party, raid, focus,
+    -- mouseover, the nameplate crowd) returns here
+    -- at once, before any panel work.
+    if event == "UNIT_HEALTH" or event == "UNIT_POWER"
+        or event == "UNIT_MANA" or event == "UNIT_ENERGY"
+        or event == "UNIT_FOCUS" then
+        if arg1 == "pet" and frame and frame:IsShown()
+            and currentTab == "pet" then
+            F.ScheduleRefresh("petpanel", 0.25)
         end
         return
     end
@@ -11514,10 +11603,84 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         event == "PLAYER_LEVEL_UP" then
         F.panelDirty = true
     end
+    -- 1.4.56: events that only move one side panel
+    -- (or nothing on the sheet) used to fall
+    -- through to the ScheduleRefresh("all") at the
+    -- bottom -- reputation gains, durability loss,
+    -- companion updates and other players' pets
+    -- rebuilt header + equipment + stats in combat
+    -- even on the Character tab. They already marked
+    -- the panel dirty above; refresh now only while
+    -- their own tab is up (SelectTab forces a
+    -- rebuild when the tab opens), and return.
+    if event == "ADDON_LOADED" and arg1 ~= ADDON then
+        return
+    end
+    if event == "PLAYER_XP_UPDATE" then
+        -- XP is not shown on the sheet; level-ups
+        -- refresh the header through PLAYER_LEVEL_UP.
+        return
+    end
+    if event == "UPDATE_INVENTORY_DURABILITY" then
+        if frame and frame:IsShown() then
+            F.ScheduleRefresh("equipment", 0.25)
+        end
+        return
+    end
+    if event == "UNIT_PET" and arg1 ~= "player" then
+        -- Another unit's pet appeared/changed.
+        return
+    end
+    if arg1 == "pet" and event ~= "UNIT_AURA"
+        and event ~= "UNIT_MODEL_CHANGED" then
+        -- Pet stats/name/power-type: only the Pet
+        -- panel shows them (model changes keep their
+        -- own handler below).
+        if frame and frame:IsShown()
+            and currentTab == "pet" then
+            F.ScheduleRefresh("petpanel", 0.25)
+        end
+        return
+    end
+    local sideTab
+    if event == "UPDATE_FACTION" then
+        sideTab = "reputation"
+    elseif event == "CURRENCY_DISPLAY_UPDATE" then
+        sideTab = "currency"
+    elseif event == "KNOWN_TITLES_UPDATE" then
+        sideTab = "titles"
+    elseif event == "SKILL_LINES_CHANGED"
+        or event == "CHAT_MSG_SKILL" then
+        sideTab = "skills"
+    elseif event == "EQUIPMENT_SETS_CHANGED"
+        or event == "WEAR_EQUIPMENT_SET" then
+        sideTab = "sets"
+    elseif event == "COMPANION_LEARNED"
+        or event == "COMPANION_UNLEARNED"
+        or event == "COMPANION_UPDATE" then
+        sideTab = "pets"
+    elseif event == "PET_UI_UPDATE"
+        or event == "PET_BAR_UPDATE"
+        or event == "SPELLS_CHANGED"
+        or event == "UNIT_PET"
+        or event == "UNIT_PET_EXPERIENCE" then
+        sideTab = "pet"
+    end
+    if sideTab then
+        if frame and frame:IsShown()
+            and currentTab == sideTab then
+            if sideTab == "pet" then
+                F.ScheduleRefresh("petpanel", 0.25)
+            else
+                F.ScheduleRefresh("all", 0.25)
+            end
+        end
+        return
+    end
     if event == "UNIT_AURA" and arg1 == "pet" then
         if frame and frame:IsShown() and
             currentTab == "pet" then
-            F.ScheduleRefresh("all", 0.2)
+            F.ScheduleRefresh("petpanel", 0.25)
         end
         return
     end
@@ -11607,7 +11770,10 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         end
     end
     if event == "PLAYER_PORTRAIT_UPDATE" then
+        -- Portraits only; this used to also fall
+        -- through to a full sheet refresh.
         F.RefreshPortraits()
+        return
     end
     if event == "UNIT_AURA" then
         -- arg1 == "player" here (others returned above).
@@ -11627,7 +11793,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         F.activePetModelKey = nil
         if frame and frame:IsShown() and
             currentTab == "pet" then
-            F.ScheduleRefresh("all", 0.2)
+            -- RefreshActivePet reloads the pet model
+            -- when the key was cleared above.
+            F.ScheduleRefresh("petpanel", 0.2)
         end
         return
     end

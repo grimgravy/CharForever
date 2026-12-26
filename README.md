@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.55
+Version: 1.4.56
 
 ## Install
 
@@ -877,6 +877,29 @@ Version: 1.4.55
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.56: combat refresh audit, checked against
+  nameplates on for friendly units and enemy
+  units/pets/guardians/totems. CharForever does not
+  scan nameplates or register mouseover/nameplate
+  events, so the plates themselves cost it nothing;
+  what many units in combat do is fire a steady
+  stream of health/power/aura events. Current
+  health/power events for the player no longer
+  rebuild the sheet at all (it shows max health/
+  power; max changes still refresh), pet health/
+  power/aura/stat events refresh only the Pet panel,
+  side-panel-only events (reputation, currency,
+  titles, skills, companions, sets, durability, XP,
+  other players' pets) refresh only while their own
+  tab is up, spell cooldown events (every GCD) no
+  longer schedule an equipment refresh, and full-
+  sheet/equipment refreshes in combat run at most
+  once per 0.5s instead of ~6x a second under an
+  aura/proc stream. Stock click matrix, Alt flyout,
+  in-combat weapon swap, Pet tab classes, resistance
+  colors and the Metamorphosis fix are untouched.
+  Replace CharForever.lua AND CharForever.toc (keep
+  the media folder) and /reload.
 - 1.4.55: full audit fixes, no stock-behavior change
   (click matrix, Alt flyout, in-combat weapon swap, Pet
   tab classes, resistance colors and the Metamorphosis
