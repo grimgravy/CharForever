@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.39
+Version: 1.4.40
 
 ## Install
 
@@ -280,6 +280,30 @@ Version: 1.4.39
 `/cforever` works as a short alias.
 
 ## Notes
+
+- **Stock behavior only, no automation.** Every game
+  action starts from your own click, drag, key press or
+  slash command, exactly like the original character
+  sheet: equipping/swapping (slot click, Alt+click,
+  flyout cell, set **Equip** button), using a trinket or
+  tabard (right-click), Place in Bags, gem socketing,
+  linking/dress-up, changing title, saving/renaming/
+  deleting a set, summoning or dismissing a pet/mount
+  (icon, **Summon** or **Random** button),
+  reputation/currency toggles and unlearning a profession
+  (popup **Accept**). Nothing equips, uses, summons or
+  casts on a timer, on hover, on a game event or while
+  you are AFK. The addon's internal timers only refresh
+  what is displayed, open/close the Alt flyout (the
+  original hover behavior) and prepare the secure
+  buttons out of combat so a weapon swap or trinket use
+  can run in combat -- preparing a button does not press
+  it: the swap/use itself runs only on your click,
+  through the same secure-button mechanism the original
+  action bars use. CharForever sends no addon-channel or
+  chat messages, clicks nothing by itself, runs no macro
+  outside a click, and does no movement, targeting or
+  combat automation of any kind.
 
 - Talents, glyphs and PvP tabs of the default window are
   not replaced; they still open normally.
@@ -733,3 +757,19 @@ Version: 1.4.39
   button equips the labelled weapon through the open
   slot's preset macro. The closed-sheet preset debounce
   is shorter so a just-looted weapon is pooled sooner.
+
+- 1.4.40: stock-behavior audit (Alan: "deixe tudo
+  original do jogo para o jogo nao identificar como
+  bot"). The whole addon was audited for anything
+  automated or bot-like -- timers/OnUpdate actions,
+  auto-equip or auto-swap without a click, addon-channel
+  messages, protected calls or macro execution not
+  coming from a click, refresh loops that act, anything
+  acting while AFK. Nothing of the kind was found and
+  no behavior changed: every equip, swap, item use,
+  summon and other game action already came 1:1 from a
+  physical click (or drag/key/slash command), the timers
+  only refresh the display or prepare secure buttons out
+  of combat, and the Alt flyout on hover is the original
+  panel's display-only behavior. See the "Stock behavior
+  only, no automation" note above.

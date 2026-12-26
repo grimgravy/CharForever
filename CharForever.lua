@@ -1,10 +1,35 @@
--- CharForever 1.4.39
+-- CharForever 1.4.40
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.39"
+local VERSION = "1.4.40"
+-- 1.4.40 (Alan: "deixe tudo original do jogo para o jogo
+-- nao identificar como bot" -- keep everything stock so
+-- the game does not flag it as a bot): full automation
+-- audit, no behavior change. Every game action in this
+-- addon starts from a physical click, drag, key press or
+-- slash command by the player, exactly like the stock
+-- character sheet: equip/swap (plain or Alt left click,
+-- flyout cell click, set Equip button), trinket/tabard
+-- use (plain right click), Place In Bags, socketing,
+-- link/dress-up, title change, set save/rename/delete,
+-- companion summon/dismiss (icon, Summon or Random
+-- button), reputation/currency toggles and profession
+-- unlearn (popup Accept). Nothing equips, uses, summons
+-- or casts on a timer, on hover, on an event or while
+-- AFK: the OnUpdate timers only refresh the display,
+-- re-arm secure button attributes out of combat (arming
+-- is not executing -- the preset /equipslot macro and
+-- the type2="item" use run only on the player's click,
+-- through the stock SecureActionButton mechanism every
+-- action-bar addon uses), open/close the Alt flyout
+-- (stock hover behavior, display only) or rotate/zoom
+-- the 3D model while the mouse is held down. There are
+-- no addon-channel or chat messages, no programmatic
+-- clicks, no macro execution outside a click, and no
+-- movement/targeting/combat automation of any kind.
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
