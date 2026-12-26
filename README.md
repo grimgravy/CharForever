@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.49
+Version: 1.4.50
 
 ## Install
 
@@ -139,7 +139,7 @@ Version: 1.4.49
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
   GearScore, armor, guild and rank, hearthstone bind location,
-  gold), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
+  gold), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Arcane, Fire, Nature, Frost and Shadow in stock order, right after Base Stats, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
   Skills, Pet (Hunter, Warlock, Mage and Death Knight only,
   like the stock 3.3.5 sheet), Pets & Mounts, Reputation
@@ -864,6 +864,18 @@ Version: 1.4.49
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.50: resistance values color exactly like the
+  stock 3.3.5 sheet on both tabs -- white normally,
+  green when a buff raises them, red when a debuff
+  lowers them. The Pet tab now also falls back to
+  effective vs base when the client does not report
+  the pet's buff amounts, so a buffed pet resistance
+  no longer stays white. The character Resistances
+  section moved up right after Base Stats (it was
+  buried at the bottom of the scroll) and lists the
+  five stock schools in stock order (Arcane, Fire,
+  Nature, Frost, Shadow); the always-0 Holy row is
+  gone, as there is no Holy resistance stat in 3.3.5.
 - 1.4.49: the Pets & Mounts Collections summary no
   longer shows your active pet (name, level, happiness,
   health, armor and damage) under the companion/mount

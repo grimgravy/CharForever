@@ -1,10 +1,25 @@
--- CharForever 1.4.49
+-- CharForever 1.4.50
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.49"
+local VERSION = "1.4.50"
+-- 1.4.50 (Alan: "faltou o status de resistences",
+-- stock game colors): resistance values now color
+-- exactly like the stock 3.3.5 sheet on both tabs --
+-- white normally, green when a buff raises them, red
+-- when a debuff lowers them. The Pet tab only read
+-- UnitResistance's posBuff/negBuff amounts, which the
+-- client does not always report for the pet, so a
+-- buffed pet resistance stayed white; it now also
+-- falls back to effective vs base, like the character
+-- sheet. The character Resistances section also moved
+-- up right after Base Stats (it was buried at the very
+-- bottom of the scroll, easy to miss) and now lists
+-- the five stock schools in stock order -- Arcane,
+-- Fire, Nature, Frost, Shadow; Holy has no resistance
+-- stat in 3.3.5 and its always-0 row is gone.
 -- 1.4.49 (Alan photo: Mounts tab showing the active
 -- pet's Health/Armor/Damage under the mount preview,
 -- "parece errado"): the Pets & Mounts Collections
@@ -3870,7 +3885,6 @@ function F.BuildStats()
         ["Defense|Block"] = "Your chance to block a melee attack with your shield, reducing its damage.",
         ["Defense|Block Value"] = "How much damage your shield blocks when you block an attack.",
         ["Defense|Resilience"] = "Reduces damage and critical strikes taken from other players.",
-        ["Resistances|Holy"] = "Reduces Holy damage taken.",
         ["Resistances|Fire"] = "Reduces Fire damage taken.",
         ["Resistances|Nature"] = "Reduces Nature damage taken.",
         ["Resistances|Frost"] = "Reduces Frost damage taken.",
@@ -4041,6 +4055,13 @@ function F.BuildStats()
     end
     Row(primary, "Armor", F.Num(armor), armorTip,
         BonusColor(armorBase, armor, armorPos, armorNeg))
+
+    -- 1.4.50: Resistances right after Base Stats, like
+    -- the stock sheet keeps them by the paperdoll; at
+    -- the very bottom of the scroll Alan missed them
+    -- ("faltou o status de resistences"). The rows are
+    -- filled in at the end of BuildStats below.
+    local resist = Section("Resistances")
 
     local melee = Section("Melee")
     -- Melee values color green when buffed, red when
@@ -4231,29 +4252,37 @@ function F.BuildStats()
             math.min(33, resilienceBonus * 2.2),
             math.min(30, resilienceBonus * 2)))
 
-    local resist = Section("Resistances")
-    local resistNames = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
-    local resistIcons = {
-        "Interface\\Icons\\Spell_Holy_SealOfProtection",
-        "Interface\\Icons\\Spell_Fire_FlameBolt",
-        "Interface\\Icons\\Spell_Nature_Lightning",
-        "Interface\\Icons\\Spell_Frost_FrostBolt02",
-        "Interface\\Icons\\Spell_Shadow_ShadowBolt",
-        "Interface\\Icons\\Spell_Arcane_Blast",
+    -- The five stock resistance schools in stock order
+    -- (Arcane, Fire, Nature, Frost, Shadow -- school ids
+    -- 6, 2, 3, 4, 5); there is no Holy resistance stat
+    -- in 3.3.5. The section itself was created after
+    -- Base Stats above so it sits near the top.
+    local resistSchools = {
+        { name = "Arcane", school = 6,
+            icon = "Interface\\Icons\\Spell_Arcane_Blast" },
+        { name = "Fire", school = 2,
+            icon = "Interface\\Icons\\Spell_Fire_FlameBolt" },
+        { name = "Nature", school = 3,
+            icon = "Interface\\Icons\\Spell_Nature_Lightning" },
+        { name = "Frost", school = 4,
+            icon = "Interface\\Icons\\Spell_Frost_FrostBolt02" },
+        { name = "Shadow", school = 5,
+            icon = "Interface\\Icons\\Spell_Shadow_ShadowBolt" },
     }
-    for school = 1, 6 do
+    for _, entry in ipairs(resistSchools) do
         -- UnitResistance returns base, effective, posBuff,
-        -- negBuff, like UnitStat: color the value green
-        -- when buffs boost it (e.g. 75 from Mark of the
-        -- Wild), red when reduced, white otherwise, the
-        -- same Blizzard coloring as Base Stats/Armor.
+        -- negBuff, like UnitStat: stock coloring, white
+        -- normally, green when a buff boosts it (e.g. 75
+        -- from Mark of the Wild), red when reduced.
+        -- BonusColor reads posBuff/negBuff first and
+        -- falls back to effective vs base.
         local base, effective, posBuff, negBuff =
-            F.Call(UnitResistance, "player", school)
-        Row(resist, resistNames[school], F.Num(effective),
+            F.Call(UnitResistance, "player", entry.school)
+        Row(resist, entry.name, F.Num(effective),
             string.format("Reduces %s damage taken. %d resistance",
-                resistNames[school], effective or 0),
+                entry.name, effective or 0),
             BonusColor(base, effective, posBuff, negBuff),
-            resistIcons[school])
+            entry.icon)
     end
     return sections
 end
@@ -9481,6 +9510,29 @@ function F.SetActivePetValue(row, text, posBuff, negBuff)
     end
 end
 
+-- Resistance values color like the stock sheet: white
+-- normally, green when a buff raises them, red when a
+-- debuff lowers them. UnitResistance's posBuff/negBuff
+-- amounts are not always reported for the pet, so fall
+-- back to effective vs base (the character sheet's
+-- BonusColor does the same); a negative amount still
+-- wins over a positive one.
+function F.SetResistanceValue(row, text, base, effective,
+        posBuff, negBuff)
+    if not row then return end
+    local pos = posBuff
+    local neg = negBuff
+    if (not pos or pos == 0) and (not neg or neg == 0)
+            and base and effective then
+        if effective > base then
+            pos = effective - base
+        elseif effective < base then
+            neg = effective - base
+        end
+    end
+    F.SetActivePetValue(row, text, pos, neg)
+end
+
 F.RefreshActivePet = function()
     local view = F.activePetView
     if not view then return end
@@ -9705,10 +9757,11 @@ F.RefreshActivePet = function()
         F.FormatNum(armor), armorPos, armorNeg)
 
     for _, entry in ipairs(view.resistSchools) do
-        local _, effective, posBuff, negBuff =
+        local base, effective, posBuff, negBuff =
             F.Call(UnitResistance, "pet", entry.school)
-        F.SetActivePetValue(view.resistRows[entry.name],
-            F.Num(effective), posBuff, negBuff)
+        F.SetResistanceValue(view.resistRows[entry.name],
+            F.Num(effective), base, effective,
+            posBuff, negBuff)
     end
 
     -- Diet / loyalty / remaining time, where reported.
