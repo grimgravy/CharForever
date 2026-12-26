@@ -1,10 +1,25 @@
--- CharForever 1.4.45
+-- CharForever 1.4.46
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.45"
+local VERSION = "1.4.46"
+-- 1.4.46 (Alan photo: Devilsaur pet sheet, "faltou
+-- essa tabela para quem usa hunter warlock mage"):
+-- new Pet tab for the active Hunter pet, Warlock
+-- demon, Mage Water Elemental and Death Knight
+-- ghoul, like the stock pet paperdoll / reference
+-- photo: 3D model (drag to rotate), name, level and
+-- family, happiness, health/power and experience
+-- bars, Strength/Agility/Stamina/Intellect/Spirit,
+-- Power, Damage, Spell Bonus and Armor, the five
+-- pet resistances with school icons, plus diet,
+-- loyalty and remaining time where the client
+-- reports them. Display only; refreshes coalesce
+-- through the existing scheduler and the model
+-- reloads only when the pet changes. The Pets &
+-- Mounts Collections tab is unchanged.
 -- 1.4.45: full freeze audit (all events, OnUpdate timers,
 -- refresh loops, secure state drivers, tooltips, 3D
 -- models, Pets & Mounts, Alt flyout). Coalesce/cache/
@@ -338,7 +353,8 @@ function F.SyncSecureUseButtons()
     local dollCovered = (currentTab == "reputation" or
         currentTab == "skills" or
         currentTab == "currency" or
-        currentTab == "pets") and F.GetDB().sidePanelOpen
+        currentTab == "pets" or
+        currentTab == "pet") and F.GetDB().sidePanelOpen
     local open = frame and frame:IsShown() and not dollCovered
     local lockdown = InCombatLockdown()
     for _, button in pairs(secureUseButtons) do
@@ -1182,7 +1198,8 @@ function F.SyncSecureWeaponButtons()
     local dollCovered = (currentTab == "reputation" or
         currentTab == "skills" or
         currentTab == "currency" or
-        currentTab == "pets") and F.GetDB().sidePanelOpen
+        currentTab == "pets" or
+        currentTab == "pet") and F.GetDB().sidePanelOpen
     local open = frame and frame:IsShown() and not dollCovered
     local signature = F.WeaponPresetSignature()
     if signature == F.weaponPresetSignature and
@@ -2777,7 +2794,8 @@ function F.FlyoutDollVisible()
     local covered = (currentTab == "reputation" or
         currentTab == "skills" or
         currentTab == "currency" or
-        currentTab == "pets") and F.GetDB().sidePanelOpen
+        currentTab == "pets" or
+        currentTab == "pet") and F.GetDB().sidePanelOpen
     return not covered
 end
 
@@ -6363,6 +6381,9 @@ function F.RefreshAll(forcePanel)
     if currentTab == "pets" and F.RefreshPets then
         F.RefreshPets()
     end
+    if currentTab == "pet" and F.RefreshActivePet then
+        F.RefreshActivePet()
+    end
 end
 
 -- The full-width Reputation, Skills, Currency and Pets views
@@ -6379,7 +6400,8 @@ function F.UpdatePaperdollVisibility()
     local covered = (currentTab == "reputation" or
         currentTab == "skills" or
         currentTab == "currency" or
-        currentTab == "pets") and F.GetDB().sidePanelOpen
+        currentTab == "pets" or
+        currentTab == "pet") and F.GetDB().sidePanelOpen
     if dollFrame then
         if covered then dollFrame:Hide() else dollFrame:Show() end
     end
@@ -6404,7 +6426,8 @@ function F.SelectTab(tab, keepSidePanel)
         end
     end
     if tab == "reputation" or tab == "skills" or
-        tab == "currency" or tab == "pets" then
+        tab == "currency" or tab == "pets" or
+        tab == "pet" then
         if F.CloseSwapMenu then F.CloseSwapMenu() end
     end
     for key, panel in pairs(panels) do
@@ -9339,6 +9362,631 @@ function F.CreatePetsPanel(parent)
     return panel
 end
 
+-- Active pet tab (1.4.46) --------------------------------
+-- The stock pet paperdoll / reference photo (Devilsaur):
+-- model on the left, level/family and the stat table
+-- below/right, resistances down the side, experience
+-- bar at the bottom. Covers the Hunter pet, Warlock
+-- demon, Mage Water Elemental and Death Knight ghoul
+-- -- anything on the "pet" unit. Display only: no
+-- summon/dismiss/feed actions here, nothing automated.
+-- Every pet API is guarded by type, so a class/client
+-- without one value shows "-" instead of erroring.
+
+function F.ActivePetBar(parent, x, y, width, color)
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    bar:SetWidth(width)
+    bar:SetHeight(18)
+    bar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    bar:SetBackdropColor(0.02, 0.02, 0.02, 1)
+    bar:SetBackdropBorderColor(0.45, 0.42, 0.36, 1)
+    bar.fill = bar:CreateTexture(nil, "ARTWORK")
+    bar.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", 2, -2)
+    bar.fill:SetHeight(14)
+    bar.fill:SetWidth(1)
+    bar.fill:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    bar.fill:SetVertexColor(color[1], color[2], color[3], 1)
+    bar.text = bar:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    bar.text:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    bar.text:SetJustifyH("CENTER")
+    bar.text:SetShadowColor(0, 0, 0, 1)
+    bar.text:SetShadowOffset(1, -1)
+    bar.innerWidth = width - 4
+    return bar
+end
+
+function F.SetActivePetBar(bar, value, maximum, text, color)
+    if not bar then return end
+    if color then
+        bar.fill:SetVertexColor(color[1], color[2], color[3], 1)
+    end
+    local fraction = 0
+    if value and maximum and maximum > 0 then
+        fraction = value / maximum
+        if fraction < 0 then fraction = 0 end
+        if fraction > 1 then fraction = 1 end
+    end
+    if fraction > 0 then
+        bar.fill:SetWidth(math.max(1,
+            bar.innerWidth * fraction))
+        bar.fill:Show()
+    else
+        bar.fill:Hide()
+    end
+    bar.text:SetText(text or "")
+end
+
+function F.ActivePetRow(parent, x, y, width, label, icon)
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    row:SetWidth(width)
+    row:SetHeight(20)
+    row.bg = row:CreateTexture(nil, "BACKGROUND")
+    row.bg:SetAllPoints(row)
+    row.bg:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.85)
+    local labelX = 8
+    if icon then
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetWidth(16)
+        row.icon:SetHeight(16)
+        row.icon:SetPoint("LEFT", row, "LEFT", 6, 0)
+        row.icon:SetTexture(icon)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        labelX = 28
+    end
+    row.label = row:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    row.label:SetPoint("LEFT", row, "LEFT", labelX, 0)
+    row.label:SetWidth(width - labelX - 76)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+    row.label:SetTextColor(1, 0.82, 0.25)
+    row.label:SetText(label .. ":")
+    row.value = row:CreateFontString(nil, "OVERLAY",
+        "GameFontHighlightSmall")
+    row.value:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    row.value:SetWidth(72)
+    row.value:SetJustifyH("RIGHT")
+    row.value:SetWordWrap(false)
+    row.value:SetText("-")
+    return row
+end
+
+function F.SetActivePetValue(row, text, posBuff, negBuff)
+    if not row then return end
+    row.value:SetText(text or "-")
+    if negBuff and negBuff > 0 then
+        row.value:SetTextColor(1, 0.25, 0.25)
+    elseif posBuff and posBuff > 0 then
+        row.value:SetTextColor(0.2, 1, 0.2)
+    else
+        row.value:SetTextColor(1, 1, 1)
+    end
+end
+
+F.RefreshActivePet = function()
+    local view = F.activePetView
+    if not view then return end
+    local hasPet = UnitExists and UnitExists("pet") and
+        UnitName and UnitName("pet")
+    if not hasPet then
+        F.activePetModelKey = nil
+        view.title:SetText("Pet")
+        view.name:SetText("No active pet")
+        view.levelLine:SetText("")
+        view.happiness:SetText("")
+        view.empty:Show()
+        if view.model then view.model:Hide() end
+        view.icon:SetTexture(
+            "Interface\\Icons\\Ability_Hunter_BeastCall")
+        view.icon:Show()
+        F.SetActivePetBar(view.healthBar, 0, 1, "Health -")
+        F.SetActivePetBar(view.powerBar, 0, 1, "Power -")
+        F.SetActivePetBar(view.xpBar, 0, 1, "Experience -")
+        for _, row in pairs(view.rows) do
+            F.SetActivePetValue(row, "-")
+        end
+        for _, row in pairs(view.resistRows) do
+            F.SetActivePetValue(row, "-")
+        end
+        view.extra:SetText("")
+        return
+    end
+    view.empty:Hide()
+
+    local name = UnitName("pet")
+    local family = UnitCreatureFamily and
+        UnitCreatureFamily("pet")
+    local creatureType = UnitCreatureType and
+        UnitCreatureType("pet")
+    local level = UnitLevel and UnitLevel("pet")
+    view.title:SetText(name)
+    view.name:SetText(name)
+    local levelLine = "Level " .. (level or "?")
+    if family and family ~= "" then
+        levelLine = levelLine .. " " .. family
+    elseif creatureType and creatureType ~= "" then
+        levelLine = levelLine .. " " .. creatureType
+    end
+    view.levelLine:SetText(levelLine)
+
+    -- Happiness (Hunter pets): 1 Unhappy, 2 Content,
+    -- 3 Happy, plus the damage percentage it gives.
+    local happinessText = ""
+    if type(GetPetHappiness) == "function" then
+        local ok, happiness, damagePct =
+            pcall(GetPetHappiness)
+        if ok and happiness then
+            local word = happiness == 3 and "Happy" or
+                happiness == 2 and "Content" or
+                happiness == 1 and "Unhappy" or nil
+            if word then
+                happinessText = "Happiness: " .. word
+                if damagePct and damagePct ~= 100 then
+                    happinessText = happinessText .. " (" ..
+                        damagePct .. "% damage)"
+                end
+                if happiness == 3 then
+                    view.happiness:SetTextColor(0.2, 1, 0.2)
+                elseif happiness == 2 then
+                    view.happiness:SetTextColor(1, 0.82, 0.25)
+                else
+                    view.happiness:SetTextColor(1, 0.25, 0.25)
+                end
+            end
+        end
+    end
+    view.happiness:SetText(happinessText)
+
+    -- Model: reload only when the pet itself changes
+    -- (GUID, else name+family+level), never on the
+    -- stat/health refresh bursts.
+    local guid = UnitGUID and UnitGUID("pet")
+    local modelKey = guid or (name .. ":" ..
+        (family or creatureType or "") .. ":" ..
+        (level or ""))
+    local modelShown = false
+    if view.model and view.model.SetUnit then
+        if F.activePetModelKey == modelKey and
+            view.model:IsShown() then
+            modelShown = true
+        else
+            local ok = pcall(view.model.SetUnit,
+                view.model, "pet")
+            if ok then
+                F.activePetModelKey = modelKey
+                view.model:Show()
+                if view.model.SetFacing then
+                    pcall(view.model.SetFacing, view.model,
+                        F.activePetFacing or 0.6)
+                end
+                if view.model.SetPosition then
+                    pcall(view.model.SetPosition,
+                        view.model, 0, 0, 0)
+                end
+                modelShown = true
+            else
+                F.activePetModelKey = nil
+            end
+        end
+    end
+    if modelShown then
+        view.icon:Hide()
+    else
+        if view.model then view.model:Hide() end
+        local petIcon
+        if type(GetPetIcon) == "function" then
+            local ok, icon = pcall(GetPetIcon)
+            if ok then petIcon = icon end
+        end
+        view.icon:SetTexture(petIcon or
+            "Interface\\Icons\\Ability_Hunter_BeastCall")
+        view.icon:Show()
+    end
+    if view.portrait then
+        pcall(SetPortraitTexture, view.portrait, "pet")
+    end
+
+    local health = UnitHealth and UnitHealth("pet")
+    local healthMax = UnitHealthMax and UnitHealthMax("pet")
+    F.SetActivePetBar(view.healthBar, health, healthMax,
+        "Health " .. F.FormatNum(health) .. " / " ..
+        F.FormatNum(healthMax))
+    local powerType, powerToken
+    if type(UnitPowerType) == "function" then
+        powerType, powerToken = UnitPowerType("pet")
+    end
+    local power, powerMax
+    if type(UnitPower) == "function" then
+        power = UnitPower("pet")
+        powerMax = UnitPowerMax and UnitPowerMax("pet")
+    end
+    local powerName = powerToken and
+        string.upper(string.sub(powerToken, 1, 1)) ..
+        string.lower(string.sub(powerToken, 2)) or "Power"
+    local powerColors = {
+        MANA = { 0.10, 0.35, 0.95 },
+        FOCUS = { 1, 0.50, 0.10 },
+        ENERGY = { 0.95, 0.85, 0.10 },
+        RAGE = { 0.90, 0.10, 0.10 },
+    }
+    F.SetActivePetBar(view.powerBar, power, powerMax,
+        powerName .. " " .. F.FormatNum(power) .. " / " ..
+        F.FormatNum(powerMax),
+        powerColors[powerToken or ""] or
+        { 0.10, 0.35, 0.95 })
+
+    -- Experience: Hunter pets level with XP; demons,
+    -- elementals and ghouls report no next level.
+    local xpText = "Experience -"
+    local currXP, nextXP
+    if type(GetPetExperience) == "function" then
+        local ok, curr, nxt = pcall(GetPetExperience)
+        if ok then currXP, nextXP = curr, nxt end
+    end
+    if currXP and nextXP and nextXP > 0 then
+        xpText = "Experience " .. F.FormatNum(currXP) ..
+            " / " .. F.FormatNum(nextXP)
+    elseif level and UnitLevel and
+        level >= (UnitLevel("player") or level) then
+        xpText = "Experience - (at your level)"
+    end
+    F.SetActivePetBar(view.xpBar, currXP, nextXP, xpText)
+
+    -- Base stats, effective value with stock buff
+    -- coloring (red if any negative buff, else green).
+    local statLabels = { "Strength", "Agility", "Stamina",
+        "Intellect", "Spirit" }
+    for i, label in ipairs(statLabels) do
+        local _, effective, posBuff, negBuff =
+            F.Call(UnitStat, "pet", i)
+        F.SetActivePetValue(view.rows[label],
+            F.Num(effective), posBuff, negBuff)
+    end
+    local apBase, apPos, apNeg =
+        F.Call(UnitAttackPower, "pet")
+    local attackPower = apBase and
+        (apBase + (apPos or 0) - (apNeg or 0)) or nil
+    F.SetActivePetValue(view.rows.Power,
+        F.FormatNum(attackPower), apPos, apNeg)
+    local dmgLow, dmgHigh = F.Call(UnitDamage, "pet")
+    local damageText = "-"
+    if dmgLow and dmgHigh then
+        damageText = math.floor(dmgLow) .. " - " ..
+            math.floor(dmgHigh)
+    end
+    F.SetActivePetValue(view.rows.Damage, damageText)
+    local spellBonus
+    if type(GetPetSpellBonusDamage) == "function" then
+        local ok, value = pcall(GetPetSpellBonusDamage)
+        if ok then spellBonus = tonumber(value) end
+    end
+    F.SetActivePetValue(view.rows["Spell Bonus"],
+        spellBonus and
+        ((spellBonus > 0 and "+" or "") ..
+            F.FormatNum(spellBonus)) or "-")
+    local _, armor, armorPos, armorNeg =
+        F.Call(UnitArmor, "pet")
+    F.SetActivePetValue(view.rows.Armor,
+        F.FormatNum(armor), armorPos, armorNeg)
+
+    for _, entry in ipairs(view.resistSchools) do
+        local _, effective, posBuff, negBuff =
+            F.Call(UnitResistance, "pet", entry.school)
+        F.SetActivePetValue(view.resistRows[entry.name],
+            F.Num(effective), posBuff, negBuff)
+    end
+
+    -- Diet / loyalty / remaining time, where reported.
+    local extra = {}
+    if type(GetPetFoodTypes) == "function" then
+        local ok, f1, f2, f3, f4, f5 =
+            pcall(GetPetFoodTypes)
+        local food = f1
+        if ok and type(food) == "string" then
+            local parts = {}
+            for _, part in ipairs({ f1, f2, f3, f4, f5 }) do
+                if type(part) == "string" and part ~= "" then
+                    parts[#parts + 1] = part
+                end
+            end
+            food = table.concat(parts, ", ")
+        end
+        if ok and food then
+            if type(food) == "table" then
+                food = table.concat(food, ", ")
+            end
+            if type(food) == "string" and food ~= "" then
+                extra[#extra + 1] = "Diet: " .. food
+            end
+        end
+    end
+    if type(GetPetLoyalty) == "function" then
+        local ok, loyalty = pcall(GetPetLoyalty)
+        if ok and loyalty and loyalty ~= "" then
+            extra[#extra + 1] = "Loyalty: " .. loyalty
+        end
+    end
+    if type(GetPetTimeRemaining) == "function" then
+        local ok, remaining = pcall(GetPetTimeRemaining)
+        remaining = ok and tonumber(remaining) or nil
+        if remaining and remaining > 0 then
+            local seconds = math.floor(remaining / 1000)
+            extra[#extra + 1] = "Time remaining: " ..
+                math.floor(seconds / 60) .. ":" ..
+                string.format("%02d", seconds % 60)
+        end
+    end
+    view.extra:SetText(table.concat(extra, "\n"))
+end
+
+function F.CreateActivePetPanel(parent)
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -88)
+    panel:SetWidth(676)
+    panel:SetHeight(420)
+    F.ApplyPanelSkin(panel)
+    panel:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    panel:SetFrameLevel(30)
+    local panelBg = panel:CreateTexture(nil, "BACKGROUND")
+    panelBg:SetPoint("TOPLEFT", panel, "TOPLEFT", 3, -3)
+    panelBg:SetPoint("BOTTOMRIGHT", panel,
+        "BOTTOMRIGHT", -3, 3)
+    panelBg:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    panelBg:SetVertexColor(0.03, 0.025, 0.02, 1)
+    panel:EnableMouse(true)
+    panel:RegisterForDrag("LeftButton")
+    panel:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    panel:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
+
+    local view = { rows = {}, resistRows = {} }
+    F.activePetView = view
+
+    local titleBar = CreateFrame("Frame", nil, panel)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+    titleBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
+    titleBar:SetHeight(34)
+    titleBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    titleBar:SetBackdropColor(0.16, 0.11, 0.06, 1)
+    titleBar:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
+    local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetWidth(24)
+    titleIcon:SetHeight(24)
+    titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    titleIcon:SetTexture(
+        "Interface\\Icons\\Ability_Hunter_BeastCall")
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    view.title = titleBar:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    view.title:SetPoint("CENTER", titleBar, "CENTER", 0, 0)
+    view.title:SetJustifyH("CENTER")
+    view.title:SetTextColor(1, 0.82, 0.25)
+    view.title:SetText("Pet")
+
+    -- Left: model, identity and bars, like the photo.
+    local leftFrame = CreateFrame("Frame", nil, panel)
+    leftFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -46)
+    leftFrame:SetWidth(408)
+    leftFrame:SetHeight(368)
+    F.ApplyPanelSkin(leftFrame)
+    leftFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    leftFrame:EnableMouse(true)
+
+    view.portrait = leftFrame:CreateTexture(nil, "ARTWORK")
+    view.portrait:SetWidth(40)
+    view.portrait:SetHeight(40)
+    view.portrait:SetPoint("TOPLEFT", leftFrame,
+        "TOPLEFT", 10, -8)
+    view.portrait:SetTexture(
+        "Interface\\Icons\\Ability_Hunter_BeastCall")
+    view.portrait:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    view.name = leftFrame:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    view.name:SetPoint("TOPLEFT", leftFrame, "TOPLEFT",
+        58, -8)
+    view.name:SetWidth(190)
+    view.name:SetHeight(22)
+    view.name:SetJustifyH("LEFT")
+    view.name:SetTextColor(1, 1, 1)
+    view.levelLine = leftFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    view.levelLine:SetPoint("TOPLEFT", leftFrame,
+        "TOPLEFT", 58, -30)
+    view.levelLine:SetWidth(340)
+    view.levelLine:SetJustifyH("LEFT")
+    view.levelLine:SetTextColor(1, 0.82, 0.25)
+    view.happiness = leftFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormalSmall")
+    view.happiness:SetPoint("TOPRIGHT", leftFrame,
+        "TOPRIGHT", -10, -10)
+    view.happiness:SetWidth(180)
+    view.happiness:SetJustifyH("RIGHT")
+
+    local modelFrame = CreateFrame("Frame", nil, leftFrame)
+    modelFrame:SetPoint("TOPLEFT", leftFrame, "TOPLEFT",
+        8, -54)
+    modelFrame:SetWidth(392)
+    modelFrame:SetHeight(222)
+    modelFrame:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    modelFrame:SetBackdropColor(0.05, 0.035, 0.025, 1)
+    modelFrame:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    view.icon = modelFrame:CreateTexture(nil, "ARTWORK")
+    view.icon:SetWidth(96)
+    view.icon:SetHeight(96)
+    view.icon:SetPoint("CENTER", modelFrame, "CENTER", 0, 0)
+    view.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local okModel, petModel = pcall(CreateFrame,
+        "PlayerModel", nil, modelFrame)
+    if okModel and petModel then
+        view.model = petModel
+        petModel:SetPoint("TOPLEFT", modelFrame,
+            "TOPLEFT", 4, -4)
+        petModel:SetPoint("BOTTOMRIGHT", modelFrame,
+            "BOTTOMRIGHT", -4, 4)
+        petModel:EnableMouse(true)
+        -- Drag to rotate; OnUpdate only while dragging.
+        local function ActivePetModelUpdate(self)
+            local x = GetCursorPosition()
+            local delta = x - (self.lastX or x)
+            self.lastX = x
+            F.activePetFacing =
+                (F.activePetFacing or 0.6) + delta * 0.02
+            if self.SetFacing then
+                pcall(self.SetFacing, self,
+                    F.activePetFacing)
+            end
+        end
+        petModel:SetScript("OnMouseDown",
+            function(self, mouseButton)
+                if mouseButton == "LeftButton" then
+                    self.lastX = GetCursorPosition()
+                    self:SetScript("OnUpdate",
+                        ActivePetModelUpdate)
+                end
+            end)
+        petModel:SetScript("OnMouseUp", function(self)
+            self:SetScript("OnUpdate", nil)
+        end)
+        petModel:SetScript("OnHide", function(self)
+            self:SetScript("OnUpdate", nil)
+            F.activePetModelKey = nil
+        end)
+    end
+    view.empty = modelFrame:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    view.empty:SetPoint("TOPLEFT", modelFrame, "TOPLEFT",
+        24, -150)
+    view.empty:SetWidth(344)
+    view.empty:SetHeight(56)
+    view.empty:SetJustifyH("CENTER")
+    view.empty:SetJustifyV("TOP")
+    view.empty:SetTextColor(0.78, 0.72, 0.58)
+    view.empty:SetText("Summon your Hunter pet, Warlock " ..
+        "demon, Mage Water Elemental or Death Knight " ..
+        "ghoul to see it here.")
+
+    view.healthBar = F.ActivePetBar(leftFrame, 8, -284,
+        392, { 0.10, 0.75, 0.20 })
+    view.powerBar = F.ActivePetBar(leftFrame, 8, -306,
+        392, { 0.10, 0.35, 0.95 })
+    view.xpBar = F.ActivePetBar(leftFrame, 8, -328,
+        392, { 0.55, 0.25, 0.85 })
+
+    -- Right: stat table + resistances, like the photo.
+    local rightFrame = CreateFrame("Frame", nil, panel)
+    rightFrame:SetPoint("TOPLEFT", panel, "TOPLEFT",
+        422, -46)
+    rightFrame:SetWidth(248)
+    rightFrame:SetHeight(368)
+    F.ApplyPanelSkin(rightFrame)
+    rightFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    rightFrame:EnableMouse(true)
+
+    local statsTitle = rightFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    statsTitle:SetPoint("TOPLEFT", rightFrame, "TOPLEFT",
+        10, -8)
+    statsTitle:SetTextColor(1, 0.82, 0.25)
+    statsTitle:SetText("Stats")
+    local statLabels = { "Strength", "Agility", "Stamina",
+        "Intellect", "Spirit", "Power", "Damage",
+        "Spell Bonus", "Armor" }
+    for i, label in ipairs(statLabels) do
+        view.rows[label] = F.ActivePetRow(rightFrame, 8,
+            -28 - (i - 1) * 20, 232, label)
+    end
+
+    local resistTitle = rightFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    resistTitle:SetPoint("TOPLEFT", rightFrame, "TOPLEFT",
+        10, -212)
+    resistTitle:SetTextColor(1, 0.82, 0.25)
+    resistTitle:SetText("Resistances")
+    view.resistSchools = {
+        { name = "Arcane", school = 6,
+            icon = "Interface\\Icons\\Spell_Arcane_Blast" },
+        { name = "Fire", school = 2,
+            icon = "Interface\\Icons\\Spell_Fire_FlameBolt" },
+        { name = "Nature", school = 3,
+            icon = "Interface\\Icons\\Spell_Nature_Lightning" },
+        { name = "Frost", school = 4,
+            icon = "Interface\\Icons\\Spell_Frost_FrostBolt02" },
+        { name = "Shadow", school = 5,
+            icon = "Interface\\Icons\\Spell_Shadow_ShadowBolt" },
+    }
+    for i, entry in ipairs(view.resistSchools) do
+        view.resistRows[entry.name] = F.ActivePetRow(
+            rightFrame, 8, -232 - (i - 1) * 20, 232,
+            entry.name, entry.icon)
+    end
+    view.extra = rightFrame:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalSmall")
+    view.extra:SetPoint("TOPLEFT", rightFrame, "TOPLEFT",
+        10, -334)
+    view.extra:SetWidth(228)
+    view.extra:SetHeight(32)
+    view.extra:SetJustifyH("LEFT")
+    view.extra:SetJustifyV("TOP")
+    view.extra:SetTextColor(0.78, 0.72, 0.58)
+
+    for _, area in ipairs({ leftFrame, rightFrame }) do
+        area:RegisterForDrag("LeftButton")
+        area:SetScript("OnDragStart", function()
+            if frame then frame:StartMoving() end
+        end)
+        area:SetScript("OnDragStop", function()
+            if frame then
+                frame:StopMovingOrSizing()
+                F.SavePosition()
+                F.SyncSecureUseButtons()
+            end
+        end)
+    end
+    return panel
+end
+
+
 local MEDIA = "Interface\\AddOns\\CharForever\\media\\"
 
 function F.CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
@@ -9650,14 +10298,16 @@ function F.CreateMainFrame()
 
     -- Right: tabs + panels.
     F.CreateTabButton(frame, "character",
-        "Interface\\Icons\\INV_Misc_Head_Human_01", -254, "Character")
+        "Interface\\Icons\\INV_Misc_Head_Human_01", -286, "Character")
     F.CreateTabButton(frame, "sets",
         "Interface\\PaperDollInfoFrame\\UI-GearManager-Button",
-        -222, "Equipment Sets")
+        -254, "Equipment Sets")
     F.CreateTabButton(frame, "titles",
-        "Interface\\Icons\\INV_Misc_Book_09", -190, "Titles")
+        "Interface\\Icons\\INV_Misc_Book_09", -222, "Titles")
     F.CreateTabButton(frame, "skills",
-        "Interface\\Icons\\Trade_Engineering", -158, "Skills")
+        "Interface\\Icons\\Trade_Engineering", -190, "Skills")
+    F.CreateTabButton(frame, "pet",
+        "Interface\\Icons\\Ability_Hunter_BeastCall", -158, "Pet")
     F.CreateTabButton(frame, "pets",
         "Interface\\Icons\\INV_Box_PetCarrier_01", -126, "Pets & Mounts")
     F.CreateTabButton(frame, "reputation",
@@ -9677,6 +10327,7 @@ function F.CreateMainFrame()
     panels.titles = F.CreateTitlesPanel(frame)
     panels.skills = F.CreateSkillsPanel(frame)
     panels.pets = F.CreatePetsPanel(frame)
+    panels.pet = F.CreateActivePetPanel(frame)
     F.ApplySidePanel(F.GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
@@ -9704,7 +10355,8 @@ function F.CreateMainFrame()
         F.RefreshPortraits()
         local covered = (tab == "reputation" or
             tab == "skills" or tab == "currency" or
-            tab == "pets") and F.GetDB().sidePanelOpen
+            tab == "pets" or tab == "pet") and
+            F.GetDB().sidePanelOpen
         if covered then
             F.modelDirty = true
         else
@@ -9797,6 +10449,20 @@ pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_PET")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_NAME_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "PET_BAR_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_PET_EXPERIENCE")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_HEALTH")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_POWER")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_MANA")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_ENERGY")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "UNIT_FOCUS")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "MODIFIER_STATE_CHANGED")
 -- Shapeshift/form changes (druid forms, etc.): refresh the
@@ -9958,12 +10624,22 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         event == "COMPANION_UNLEARNED" or
         event == "COMPANION_UPDATE" or
         event == "PET_UI_UPDATE" or
+        event == "PET_BAR_UPDATE" or
+        event == "UNIT_PET_EXPERIENCE" or
         event == "UNIT_PET" or
+        arg1 == "pet" or
         event == "UNIT_NAME_UPDATE" or
         event == "EQUIPMENT_SETS_CHANGED" or
         event == "WEAR_EQUIPMENT_SET" or
         event == "PLAYER_LEVEL_UP" then
         F.panelDirty = true
+    end
+    if event == "UNIT_AURA" and arg1 == "pet" then
+        if frame and frame:IsShown() and
+            currentTab == "pet" then
+            F.ScheduleRefresh("all", 0.2)
+        end
+        return
     end
     if event == "UNIT_AURA" and arg1 ~= "player" then
         return
@@ -10032,7 +10708,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
                 elseif tab == "SkillFrame" then
                     F.ToggleCharForever("skills")
                 elseif tab == "PetPaperDollFrame" then
-                    F.ToggleCharForever("pets")
+                    F.ToggleCharForever("pet")
                 else
                     originalToggleCharacter(tab)
                 end
@@ -10063,6 +10739,14 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             F.ScheduleRefresh("model", 0.2)
         end
         if frame and frame:IsShown() then
+            F.ScheduleRefresh("all", 0.2)
+        end
+        return
+    end
+    if event == "UNIT_MODEL_CHANGED" and arg1 == "pet" then
+        F.activePetModelKey = nil
+        if frame and frame:IsShown() and
+            currentTab == "pet" then
             F.ScheduleRefresh("all", 0.2)
         end
         return
@@ -10140,8 +10824,9 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         F.ToggleCharForever("titles")
     elseif msg == "skills" or msg == "skill" then
         F.ToggleCharForever("skills")
-    elseif msg == "pets" or msg == "pet" or
-        msg == "companions" then
+    elseif msg == "pet" then
+        F.ToggleCharForever("pet")
+    elseif msg == "pets" or msg == "companions" then
         F.OpenPetsSection("CRITTER")
     elseif msg == "mounts" or msg == "mount" then
         F.OpenPetsSection("MOUNT")
@@ -10272,7 +10957,8 @@ SlashCmdList["CHARFOREVER"] = function(msg)
         F.Print("Version " .. VERSION)
     else
         F.Print("Commands: /charforever, reputation, currency, " ..
-            "sets, titles, skills, pets, mounts, default, reset, " ..
+            "sets, titles, skills, pet, pets, mounts, default, " ..
+            "reset, " ..
             "debug, " ..
             "scale <0.5-1.5>, version")
     end

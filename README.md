@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.45
+Version: 1.4.46
 
 ## Install
 
@@ -141,7 +141,23 @@ Version: 1.4.45
   GearScore, armor, guild and rank, hearthstone bind location,
   gold), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
-  Skills, Pets & Mounts, Reputation and Currency.
+  Skills, Pet, Pets & Mounts, Reputation and Currency.
+- Pet tab for your active Hunter pet, Warlock demon, Mage
+  Water Elemental or Death Knight ghoul, like the stock pet
+  paperdoll: full-width view covering the paperdoll with a
+  3D model (drag to rotate), portrait, name, level and
+  family, happiness (Hunter pets, with its damage
+  percentage), health/power and experience bars, and the
+  stat table -- Strength, Agility, Stamina, Intellect,
+  Spirit, Power, Damage, Spell Bonus and Armor -- plus
+  Arcane/Fire/Nature/Frost/Shadow resistances with school
+  icons, and diet, loyalty and remaining time where the
+  client reports them. Values use the stock buff coloring
+  (green boosted, red reduced). With no pet out it shows
+  an empty state instead of stale numbers. Display only:
+  nothing is summoned, dismissed or fed from this tab, and
+  refreshes coalesce like the rest of the sheet (the model
+  reloads only when the pet changes).
 - Reputation tab in the reference layout, spanning the full
   window width under the tabs: grouped faction list on the
   left (group headers expand/collapse with the **+**/**-** on
@@ -253,8 +269,10 @@ Version: 1.4.45
   your character name filled in), **None** at the top to clear
   your title, and the current title highlighted. Click a title
   to wear it.
-- The C key and the Reputation, Currency, Skills and Pets
-  toggles open CharForever instead of the default windows. The
+- The C key and the Reputation, Currency, Skills, Pet and
+  Pets toggles open CharForever instead of the default
+  windows (the stock PetPaperDollFrame toggle opens the
+  Pet tab). The
   original character window stays available with
   `/charforever default`.
 - Expand/collapse arrow (**>** / **<**) at the top right,
@@ -276,6 +294,7 @@ Version: 1.4.45
 - `/charforever sets` — open the Equipment Sets tab
 - `/charforever titles` — open the Titles tab
 - `/charforever skills` — open the Skills tab
+- `/charforever pet` — open the active Pet tab
 - `/charforever pets` — open the Pets & Mounts tab on Pets
 - `/charforever mounts` — open the Pets & Mounts tab on Mounts
 - `/charforever default` — open the original character window
@@ -841,3 +860,18 @@ Version: 1.4.45
   cached font fitting, the set-icon picker filter is
   cached, and secure enter/state snippets loop only
   their own slot's rows.
+
+- 1.4.46: new Pet tab for the active pet (Alan's
+  Devilsaur photo: "faltou essa tabela para quem usa
+  hunter warlock mage"), like the stock pet paperdoll:
+  3D model (drag to rotate), name, level/family,
+  happiness, health/power/experience bars,
+  Strength/Agility/Stamina/Intellect/Spirit, Power,
+  Damage, Spell Bonus, Armor and the five pet
+  resistances, plus diet/loyalty/remaining time where
+  reported. Works for Hunter pets, Warlock demons,
+  Mage Water Elementals and Death Knight ghouls;
+  empty state with no pet out. `/charforever pet`
+  opens it (Pets & Mounts Collections unchanged on
+  `/charforever pets`). Display only, coalesced
+  refreshes, model reloads only when the pet changes.
