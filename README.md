@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.42
+Version: 1.4.44
 
 ## Install
 
@@ -797,3 +797,19 @@ Version: 1.4.42
   selected it). Hover only shows the tooltip; a plain
   click selects/previews without summoning, and
   double-click, Summon/Dismiss or Random summons/dismisses.
+
+- 1.4.44: Metamorphosis no longer freezes the panel
+  (Alan asked to verify the form, then keep the fix:
+  "sem remover a metamorfose"). Metamorphosis is not a
+  shapeshift stance in 3.3.5, it is an aura (spell
+  47241) that swaps the player model, and casting or
+  expiring it fired a burst of events, each rebuilding
+  the whole sheet at once. Form, aura, stat and
+  cooldown refreshes are now coalesced per kind (one
+  refresh of each ~0.15-0.2s after the burst), the 3D
+  model only reloads when the form signature
+  (shapeshift index + Metamorphosis aura) actually
+  changes, GearScore is cached for 2s (invalidated on
+  equipment change), and a closed sheet does no model
+  work -- it reloads when opened. Display refresh
+  only; nothing is automated.

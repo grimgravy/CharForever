@@ -1,10 +1,25 @@
--- CharForever 1.4.42
+-- CharForever 1.4.44
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.42"
+local VERSION = "1.4.44"
+-- 1.4.44 (Alan: keep the Metamorphosis fix, "sem
+-- remover a metamorfose"): the 1.4.43 form-refresh
+-- fix ships as 1.4.44. Metamorphosis is not a
+-- shapeshift stance in 3.3.5, it is an aura (spell
+-- 47241) that swaps the player model, and casting or
+-- expiring it fired a burst of events (UNIT_AURA,
+-- UNIT_MODEL_CHANGED, UNIT_DISPLAYPOWER and many
+-- UNIT_* stat events), each rebuilding the whole
+-- sheet at once -- that was the panel freeze. Form,
+-- aura, stat and cooldown refreshes are now
+-- coalesced per kind, the model only reloads when
+-- the form signature (shapeshift index +
+-- Metamorphosis aura) actually changes, GearScore
+-- is cached for 2s, and a closed sheet does no
+-- model work (it reloads on open).
 -- 1.4.42 (Alan: hovering a mount/pet already selected
 -- it, so he could not click to select and just look at
 -- it): Pets & Mounts grid hover now only shows the
@@ -3369,7 +3384,7 @@ end
 -- 1.8618, A/B by quality and item level bracket, floored
 -- per item (a 200 epic two-hander scores 621, like the
 -- addon). Shirt (4) and tabard (19) never count.
-function F.GearScore()
+function F.ComputeGearScore()
     local function ScoreNumber(value)
         value = tonumber(value)
         if value and value > 0 then
@@ -3504,6 +3519,23 @@ function F.GearScore()
     end
     if counted == 0 then return nil, false end
     return total, false
+end
+
+-- 1.4.44: RefreshAll asks for the score twice (header
+-- and General stats) and a form-change burst asked many
+-- times a second, each scan walking external addon APIs
+-- or every equipment slot. Cache for 2s; invalidated on
+-- PLAYER_EQUIPMENT_CHANGED so a gear swap shows at once.
+function F.GearScore()
+    local cache = F.gearScoreCache
+    local now = GetTime()
+    if cache and now - cache.time < 2 then
+        return cache.score, cache.fromAddon
+    end
+    local score, fromAddon = F.ComputeGearScore()
+    F.gearScoreCache = { score = score,
+        fromAddon = fromAddon, time = now }
+    return score, fromAddon
 end
 
 -- GearScore color: the addon's own GearScore_GetQuality
@@ -6089,6 +6121,11 @@ function F.RefreshHeader()
 end
 
 F.RefreshModel = function()
+    F.modelDirty = false
+    if F.FormSignature then
+        F.lastFormSignature = F.FormSignature()
+    end
+    F.lastModelReload = GetTime()
     if model then
         model:ClearModel()
         model:SetUnit("player")
@@ -6175,6 +6212,10 @@ function F.SelectTab(tab, keepSidePanel)
         end
     end
     F.UpdatePaperdollVisibility()
+    if F.modelDirty and dollFrame and dollFrame:IsShown() then
+        F.RefreshModel()
+        F.RefreshPortraits()
+    end
     F.RefreshAll()
     F.SyncSecureUseButtons()
 end
@@ -9488,28 +9529,74 @@ pcall(eventFrame.RegisterEvent, eventFrame,
 pcall(eventFrame.RegisterEvent, eventFrame,
     "SPELL_UPDATE_COOLDOWN")
 
--- The form event can fire a moment before the new model is
--- ready, so refresh once immediately and again shortly
--- after (0.15s and 0.6s) to catch the settled model.
-local modelRefreshTimers = {}
-function F.ScheduleModelRefresh()
-    modelRefreshTimers = { 0.15, 0.6 }
-    eventFrame:SetScript("OnUpdate", function(self, elapsed)
-        local remaining = {}
-        for _, delay in ipairs(modelRefreshTimers) do
-            delay = delay - elapsed
-            if delay <= 0 then
-                if frame and frame:IsShown() then
-                    F.RefreshModel()
-                    F.RefreshAll()
-                    F.RefreshPortraits()
-                end
+-- 1.4.44: coalesced refresh scheduler. A form change
+-- (Metamorphosis cast/expire, druid shapeshift) fires a
+-- burst of events at once; before, each one rebuilt the
+-- model and the whole sheet immediately, plus two more
+-- full refreshes were scheduled per form event -- over
+-- a dozen full rebuilds per form change, in combat.
+-- Now each kind (model, whole sheet, equipment) keeps
+-- only its earliest deadline, so the burst becomes one
+-- refresh of each kind ~0.15-0.2s later, and a stream
+-- of events never postpones it forever. Display only:
+-- nothing here equips, uses or casts anything.
+function F.FormSignature()
+    local form = 0
+    if type(GetShapeshiftForm) == "function" then
+        form = GetShapeshiftForm() or 0
+    end
+    -- Metamorphosis (47241) is an aura, not a stance:
+    -- it swaps the model without a shapeshift index.
+    local meta = 0
+    if type(UnitAura) == "function" then
+        for i = 1, 40 do
+            local name, _, _, _, _, _, _, _, _, _, spellId =
+                UnitAura("player", i, "HELPFUL")
+            if not name then break end
+            if spellId == 47241 then meta = 1 break end
+        end
+    end
+    return form .. ":" .. meta
+end
+
+function F.ScheduleRefresh(kind, delay)
+    F.pendingRefresh = F.pendingRefresh or {}
+    local deadline = GetTime() + (delay or 0.15)
+    local current = F.pendingRefresh[kind]
+    if not current or deadline < current then
+        F.pendingRefresh[kind] = deadline
+    end
+    eventFrame:SetScript("OnUpdate", function(self)
+        local pending = F.pendingRefresh
+        if not pending then
+            self:SetScript("OnUpdate", nil)
+            return
+        end
+        local now = GetTime()
+        local shown = frame and frame:IsShown()
+        if pending.model and now >= pending.model then
+            pending.model = nil
+            if shown then
+                F.RefreshModel()
+                F.RefreshPortraits()
             else
-                remaining[#remaining + 1] = delay
+                -- Closed sheet does no model work; the
+                -- model reloads when it opens (OnShow /
+                -- SelectTab back to the paperdoll).
+                F.modelDirty = true
             end
         end
-        modelRefreshTimers = remaining
-        if #remaining == 0 then
+        if pending.equipment and now >= pending.equipment then
+            pending.equipment = nil
+            if shown then F.RefreshEquipment() end
+        end
+        if pending.all and now >= pending.all then
+            pending.all = nil
+            if shown then F.RefreshAll() end
+        end
+        if not pending.model and not pending.equipment and
+            not pending.all then
+            F.pendingRefresh = nil
             self:SetScript("OnUpdate", nil)
         end
     end)
@@ -9535,7 +9622,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
     end
     if event == "BAG_UPDATE_COOLDOWN" or
         event == "SPELL_UPDATE_COOLDOWN" then
-        if frame and frame:IsShown() then F.RefreshEquipment() end
+        if frame and frame:IsShown() then
+            F.ScheduleRefresh("equipment", 0.15)
+        end
         return
     end
     if event == "UNIT_AURA" and arg1 ~= "player" then
@@ -9626,14 +9715,39 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "PLAYER_PORTRAIT_UPDATE" then
         F.RefreshPortraits()
     end
+    if event == "UNIT_AURA" then
+        -- arg1 == "player" here (others returned above).
+        -- Ordinary auras only move stats/colors; the model
+        -- reloads only when the form signature changed
+        -- (Metamorphosis gained/lost). All coalesced, so a
+        -- buff/proc burst in combat stays one refresh.
+        if F.FormSignature() ~= F.lastFormSignature then
+            F.ScheduleRefresh("model", 0.2)
+        end
+        if frame and frame:IsShown() then
+            F.ScheduleRefresh("all", 0.2)
+        end
+        return
+    end
     if event == "UPDATE_SHAPESHIFT_FORM" or
         event == "UPDATE_SHAPESHIFT_FORMS" or
         (event == "UNIT_DISPLAYPOWER" and arg1 == "player") or
         (event == "UNIT_MODEL_CHANGED" and arg1 == "player") then
+        -- One coalesced reload with portraits/stats, not
+        -- an immediate rebuild plus two scheduled ones.
+        -- A repeated model event with the same signature
+        -- right after a reload is the echo of our own
+        -- SetUnit; ignore it instead of looping.
+        local signature = F.FormSignature()
+        local echo = event == "UNIT_MODEL_CHANGED" and
+            signature == F.lastFormSignature and
+            F.lastModelReload and
+            GetTime() - F.lastModelReload < 1
+        if not echo then
+            F.ScheduleRefresh("model", 0.2)
+        end
         if frame and frame:IsShown() then
-            F.RefreshModel()
-            F.RefreshAll()
-            F.ScheduleModelRefresh()
+            F.ScheduleRefresh("all", 0.2)
         end
         return
     end
@@ -9643,14 +9757,20 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             F.SyncSecureWeaponButtons()
         end
     end
+    if event == "PLAYER_EQUIPMENT_CHANGED" then
+        F.gearScoreCache = nil
+    end
     if frame and frame:IsShown() then
         if event == "PLAYER_EQUIPMENT_CHANGED" then
             F.CloseSwapMenu()
-            F.RefreshEquipment()
-            F.RefreshModel()
             F.SyncSecureUseButtons()
+            F.ScheduleRefresh("equipment", 0.15)
+            F.ScheduleRefresh("model", 0.15)
         end
-        F.RefreshAll()
+        -- Stat/aura-adjacent events arrive in bursts (a
+        -- form change fires many UNIT_* at once); one
+        -- coalesced sheet refresh covers them all.
+        F.ScheduleRefresh("all", 0.15)
     end
 end)
 
