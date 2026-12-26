@@ -1,10 +1,28 @@
--- CharForever 1.4.53
+-- CharForever 1.4.54
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.53"
+local VERSION = "1.4.54"
+-- 1.4.54 (Alan: standard game pieces are still
+-- missing, e.g. the Hunter ability that uses food
+-- as a reagent to feed the pet): the Pet tab now
+-- carries the stock pet action bar (slots 1-10:
+-- Attack/Follow/Stay, the pet's abilities and its
+-- stance, exactly as placed on the default pet bar)
+-- and, for Hunters, the stock Feed Pet spell (6991)
+-- beside it. One physical click does one stock
+-- action through secure overlays preset out of
+-- combat: left-click casts the pet action, right-
+-- click toggles autocast like the default pet bar
+-- (out of combat; in combat it refuses with a chat
+-- message instead of a taint error), drag picks the
+-- pet action up like stock. Feed Pet is the plain
+-- spell: click it, then click the food in your bags
+-- yourself -- no food is chosen or fed automatically.
+-- Tooltips, cooldowns, active stance and autocast
+-- state mirror the stock pet bar.
 -- 1.4.53 (Alan photo of the stock pet panel top-left
 -- icons, "e o que falta verifique"): audited the Pet
 -- tab against the stock 3.3.5 PetPaperDollFrame. The
@@ -519,6 +537,9 @@ function F.SyncSecureUseButtons()
         overlay:SetAlpha(open and 1 or 0)
     end
     F.SyncSecureWeaponButtons()
+    if F.SyncSecurePetButtons then
+        F.SyncSecurePetButtons()
+    end
     if not (swapMenu and swapMenu:IsShown()) then
         F.HideSecureEquipOverlays(secureSwapButtons)
         F.FadeWeaponSwapOverlays()
@@ -9443,8 +9464,11 @@ end
 -- below/right, resistances down the side, experience
 -- bar at the bottom. Covers the Hunter pet, Warlock
 -- demon, Mage Water Elemental and Death Knight ghoul
--- -- anything on the "pet" unit. Display only: no
--- summon/dismiss/feed actions here, nothing automated.
+-- -- anything on the "pet" unit. Below the bars sits
+-- the stock pet action bar (slots 1-10) plus, for
+-- Hunters, Feed Pet (6991): one click, one stock
+-- action, through secure overlays; nothing automated
+-- and no food is ever chosen for the player.
 -- Every pet API is guarded by type, so a class/client
 -- without one value shows "-" instead of erroring.
 
@@ -9569,6 +9593,210 @@ function F.SetResistanceValue(row, text, effective)
         value < 0 and value or nil)
 end
 
+-- Stock pet action bar + Feed Pet (1.4.54) ------------
+-- Plain icon buttons carry the visuals; secure overlays
+-- parented to UIParent (never anchored into the window)
+-- carry the clicks, preset out of combat and synced by
+-- F.SyncSecurePetButtons like the trinket/tabard use
+-- overlays. Left-click: secure type "pet" with the
+-- stock pet-bar slot (CastPetAction), or type "spell"
+-- for Feed Pet. Right-click on a pet ability toggles
+-- autocast in PreClick, like the default pet bar --
+-- TogglePetAutocast is protected, so in combat it
+-- refuses with a chat message instead of erroring.
+-- The overlays stay shown and mouse-armed faded; a
+-- secure enter snippet hides one the mouse crosses
+-- while the sheet/Pet tab is not up, so a faded
+-- overlay never eats a click behind the closed sheet,
+-- and shows it again on hover when the tab is up
+-- (opening the tab already in combat works on hover;
+-- position/attributes re-sync out of combat).
+function F.SyncSecurePetButtons()
+    local buttons = F.securePetButtons
+    if not buttons then return end
+    local open = frame and frame:IsShown() and
+        currentTab == "pet" and F.GetDB().sidePanelOpen and
+        panels.pet and panels.pet:IsShown()
+    local lockdown = InCombatLockdown()
+    local noop = ATTRIBUTE_NOOP or ""
+    for _, overlay in ipairs(buttons) do
+        overlay:SetAlpha(open and 1 or 0)
+        if not lockdown then
+            local plain = overlay.plainButton
+            overlay:Show()
+            overlay:SetFrameStrata("MEDIUM")
+            overlay:SetFrameLevel(1000)
+            overlay:RegisterForClicks("LeftButtonUp",
+                "RightButtonUp")
+            -- One stock action on plain left-click only;
+            -- every modified click is a noop, like the
+            -- default pet bar buttons.
+            if plain and plain.cfEnabled then
+                if plain.cfKind == "feed" then
+                    overlay:SetAttribute("type1", "spell")
+                    overlay:SetAttribute("spell1",
+                        plain.cfSpellName or "Feed Pet")
+                else
+                    overlay:SetAttribute("type1", "pet")
+                    overlay:SetAttribute("action1",
+                        plain.cfSlot)
+                end
+            else
+                overlay:SetAttribute("type1", noop)
+            end
+            overlay:SetAttribute("type2", noop)
+            -- Preset for the secure PreClick wrap: it
+            -- re-arms type1 only while the sheet and Pet
+            -- tab are actually shown, so a faded overlay
+            -- under a stationary mouse can never cast
+            -- behind the closed sheet.
+            overlay:SetAttribute("cfkind",
+                plain and plain.cfKind or "")
+            overlay:SetAttribute("cfaction",
+                plain and plain.cfSlot or 0)
+            overlay:SetAttribute("cfspell",
+                plain and plain.cfSpellName or "")
+            overlay:SetAttribute("cfenabled",
+                plain and plain.cfEnabled and 1 or 0)
+            overlay:SetAttribute("cfnoop", noop)
+            for _, mod in ipairs({ "shift", "ctrl", "alt",
+                "alt-shift", "ctrl-shift", "alt-ctrl",
+                "alt-ctrl-shift" }) do
+                overlay:SetAttribute(mod .. "-type1", noop)
+                overlay:SetAttribute(mod .. "-type2", noop)
+            end
+            if plain and plain.GetLeft and plain:GetLeft() and
+                plain:GetTop() then
+                local ratio = plain:GetEffectiveScale() /
+                    UIParent:GetEffectiveScale()
+                overlay:SetWidth(plain:GetWidth() * ratio)
+                overlay:SetHeight(plain:GetHeight() * ratio)
+                overlay:ClearAllPoints()
+                overlay:SetPoint("TOPLEFT", UIParent,
+                    "BOTTOMLEFT", plain:GetLeft() * ratio,
+                    plain:GetTop() * ratio)
+            end
+            overlay:EnableMouse(true)
+            overlay:SetHitRectInsets(0, 0, 0, 0)
+        end
+    end
+end
+
+function F.RefreshPetAbilities()
+    local view = F.activePetView
+    if not view or not view.abilityButtons then return end
+    local hasPet = UnitExists and UnitExists("pet") and
+        UnitName and UnitName("pet")
+    for _, button in ipairs(view.abilityButtons) do
+        if button.cfKind == "feed" then
+            -- Stock Feed Pet (6991), Hunter only: click
+            -- the spell, then click the food in your
+            -- bags yourself. Nothing is auto-fed.
+            local name, _, icon
+            if type(GetSpellInfo) == "function" then
+                name, _, icon = GetSpellInfo(6991)
+            end
+            button.cfSpellName = name or "Feed Pet"
+            button.cfName = button.cfSpellName
+            local known = true
+            if type(IsSpellKnown) == "function" then
+                known = IsSpellKnown(6991) and true or false
+            end
+            local usable = known and hasPet
+            if usable and type(IsUsableSpell) ==
+                "function" then
+                usable = IsUsableSpell(6991) and true or
+                    false
+            end
+            button.cfEnabled = known and hasPet and
+                true or false
+            button.icon:SetTexture(icon or
+                "Interface\\Icons\\Ability_Hunter_BeastCall")
+            button.icon:SetDesaturated(not usable)
+            button:SetBackdropBorderColor(
+                usable and 0.85 or 0.34,
+                usable and 0.68 or 0.27,
+                usable and 0.25 or 0.17, 1)
+            local start, duration, enable = 0, 0, 0
+            if type(GetSpellCooldown) == "function" then
+                start, duration, enable =
+                    GetSpellCooldown(6991)
+            end
+            if button.cooldown then
+                button.cooldown:SetCooldown(start or 0,
+                    duration or 0)
+            end
+        else
+            local slot = button.cfSlot
+            local name, subtext, texture, isToken, isActive,
+                autoCastAllowed, autoCastEnabled
+            if type(GetPetActionInfo) == "function" then
+                name, subtext, texture, isToken, isActive,
+                    autoCastAllowed, autoCastEnabled =
+                    GetPetActionInfo(slot)
+            end
+            if isToken then
+                -- Stock tokens: name/texture are global
+                -- string/texture keys (PET_ACTION_ATTACK
+                -- and friends), resolved like PetActionBar.
+                name = name and _G[name] or name
+                texture = texture and _G[texture] or texture
+            end
+            button.cfName = name
+            button.cfSubtext = subtext
+            button.cfAutoCastAllowed = autoCastAllowed
+            button.cfAutoCastEnabled = autoCastEnabled
+            button.cfEnabled = hasPet and name and
+                true or false
+            if name and texture then
+                button.icon:SetTexture(texture)
+                button.icon:Show()
+            else
+                button.icon:Hide()
+            end
+            local usable = button.cfEnabled
+            if usable and type(GetPetActionSlotUsable) ==
+                "function" then
+                usable = GetPetActionSlotUsable(slot) and
+                    true or false
+            end
+            button.icon:SetDesaturated(not usable)
+            if isActive then
+                button:SetBackdropBorderColor(0.2, 1, 0.2, 1)
+            elseif usable then
+                button:SetBackdropBorderColor(0.48, 0.38,
+                    0.19, 1)
+            else
+                button:SetBackdropBorderColor(0.34, 0.27,
+                    0.17, 1)
+            end
+            if button.autoCast then
+                if autoCastAllowed then
+                    button.autoCast:Show()
+                    if autoCastEnabled then
+                        button.autoCast:SetVertexColor(
+                            0.2, 1, 0.2, 1)
+                    else
+                        button.autoCast:SetVertexColor(
+                            0.45, 0.45, 0.45, 1)
+                    end
+                else
+                    button.autoCast:Hide()
+                end
+            end
+            local start, duration = 0, 0
+            if type(GetPetActionCooldown) == "function" then
+                start, duration = GetPetActionCooldown(slot)
+            end
+            if button.cooldown then
+                button.cooldown:SetCooldown(start or 0,
+                    duration or 0)
+            end
+        end
+    end
+    F.SyncSecurePetButtons()
+end
+
 F.RefreshActivePet = function()
     local view = F.activePetView
     if not view then return end
@@ -9599,6 +9827,7 @@ F.RefreshActivePet = function()
         end
         view.diet:SetText("")
         view.extra:SetText("")
+        F.RefreshPetAbilities()
         return
     end
     view.empty:Hide()
@@ -9894,6 +10123,7 @@ F.RefreshActivePet = function()
     view.extra:SetPoint("TOPLEFT", view.dietParent,
         "TOPLEFT", 10, #foodTypes > 0 and -336 or -306)
     view.extra:SetText(table.concat(extra, "\n"))
+    F.RefreshPetAbilities()
 end
 
 function F.CreateActivePetPanel(parent)
@@ -10008,7 +10238,7 @@ function F.CreateActivePetPanel(parent)
     modelFrame:SetPoint("TOPLEFT", leftFrame, "TOPLEFT",
         8, -54)
     modelFrame:SetWidth(392)
-    modelFrame:SetHeight(222)
+    modelFrame:SetHeight(178)
     modelFrame:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -10127,7 +10357,7 @@ function F.CreateActivePetPanel(parent)
     view.empty = modelFrame:CreateFontString(nil, "OVERLAY",
         "GameFontNormal")
     view.empty:SetPoint("TOPLEFT", modelFrame, "TOPLEFT",
-        24, -150)
+        24, -112)
     view.empty:SetWidth(344)
     view.empty:SetHeight(56)
     view.empty:SetJustifyH("CENTER")
@@ -10137,12 +10367,247 @@ function F.CreateActivePetPanel(parent)
         "demon, Mage Water Elemental or Death Knight " ..
         "ghoul to see it here.")
 
-    view.healthBar = F.ActivePetBar(leftFrame, 8, -284,
+    view.healthBar = F.ActivePetBar(leftFrame, 8, -238,
         392, { 0.10, 0.75, 0.20 })
-    view.powerBar = F.ActivePetBar(leftFrame, 8, -306,
+    view.powerBar = F.ActivePetBar(leftFrame, 8, -260,
         392, { 0.10, 0.35, 0.95 })
-    view.xpBar = F.ActivePetBar(leftFrame, 8, -328,
+    view.xpBar = F.ActivePetBar(leftFrame, 8, -282,
         392, { 0.55, 0.25, 0.85 })
+
+    -- Stock pet action bar + Feed Pet (1.4.54): the
+    -- default pet bar's ten slots in stock order, with
+    -- the Hunter Feed Pet spell first for Hunters.
+    -- Plain buttons show icon/cooldown/autocast; the
+    -- secure overlays (UIParent, not anchored here)
+    -- carry the clicks. See F.RefreshPetAbilities.
+    local abilitiesTitle = leftFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    abilitiesTitle:SetPoint("TOPLEFT", leftFrame,
+        "TOPLEFT", 8, -304)
+    abilitiesTitle:SetTextColor(1, 0.82, 0.25)
+    abilitiesTitle:SetText("Pet Abilities")
+    local abilitiesHint = leftFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormalSmall")
+    abilitiesHint:SetPoint("TOPRIGHT", leftFrame,
+        "TOPRIGHT", -8, -306)
+    abilitiesHint:SetJustifyH("RIGHT")
+    abilitiesHint:SetTextColor(0.78, 0.72, 0.58)
+    abilitiesHint:SetText("Right-click: autocast")
+    view.abilityButtons = {}
+    F.securePetButtons = {}
+    local _, playerClass = UnitClass("player")
+    local isHunter = playerClass == "HUNTER"
+    local abilityCount = isHunter and 11 or 10
+    local abilitySize = isHunter and 32 or 34
+    local abilityGap = isHunter and 3 or 5
+    local function PetAbilityEnter(self)
+        local plain = self.plainButton or self
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        if plain.cfKind == "feed" then
+            local shown = false
+            if GameTooltip.SetSpellByID then
+                shown = pcall(GameTooltip.SetSpellByID,
+                    GameTooltip, 6991)
+            end
+            if not shown then
+                GameTooltip:SetText(plain.cfName or
+                    "Feed Pet", 1, 0.82, 0.25)
+                GameTooltip:AddLine("Feed your pet the " ..
+                    "selected item. Feeding your pet " ..
+                    "increases happiness.", 1, 1, 1, true)
+            end
+            GameTooltip:AddLine("Click, then click the " ..
+                "food in your bags.", 0.78, 0.72, 0.58)
+        elseif plain.cfName then
+            local shown = false
+            if GameTooltip.SetPetAction then
+                shown = pcall(GameTooltip.SetPetAction,
+                    GameTooltip, plain.cfSlot)
+            end
+            if not shown then
+                GameTooltip:SetText(plain.cfName,
+                    1, 0.82, 0.25)
+                if plain.cfSubtext and
+                    plain.cfSubtext ~= "" then
+                    GameTooltip:AddLine(plain.cfSubtext,
+                        0.78, 0.72, 0.58)
+                end
+            end
+            if plain.cfAutoCastAllowed then
+                GameTooltip:AddLine(plain.cfAutoCastEnabled
+                    and "Autocast on. Right-click to " ..
+                        "turn it off."
+                    or "Autocast off. Right-click to " ..
+                        "turn it on.", 0.78, 0.72, 0.58)
+            end
+        else
+            GameTooltip:SetText("Empty pet action slot",
+                0.78, 0.72, 0.58)
+        end
+        GameTooltip:Show()
+    end
+    local function PetAbilityLeave()
+        GameTooltip:Hide()
+    end
+    for index = 1, abilityCount do
+        local kind = (isHunter and index == 1) and
+            "feed" or "pet"
+        local slot = isHunter and (index - 1) or index
+        local button = CreateFrame("Button", nil, leftFrame)
+        button:SetWidth(abilitySize)
+        button:SetHeight(abilitySize)
+        button:SetPoint("TOPLEFT", leftFrame, "TOPLEFT",
+            8 + (index - 1) * (abilitySize + abilityGap),
+            -322)
+        button:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\" ..
+                "UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\" ..
+                "UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 10,
+            insets = { left = 2, right = 2, top = 2,
+                bottom = 2 },
+        })
+        button:SetBackdropColor(0.05, 0.04, 0.03, 1)
+        button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
+        button:EnableMouse(false)
+        button.cfKind = kind
+        button.cfSlot = slot
+        button.icon = button:CreateTexture(nil, "ARTWORK")
+        button.icon:SetPoint("TOPLEFT", button,
+            "TOPLEFT", 2, -2)
+        button.icon:SetPoint("BOTTOMRIGHT", button,
+            "BOTTOMRIGHT", -2, 2)
+        button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        button.autoCast = button:CreateTexture(nil,
+            "OVERLAY")
+        button.autoCast:SetAllPoints(button)
+        button.autoCast:SetTexture(
+            "Interface\\Buttons\\UI-AutoCastableOverlay")
+        button.autoCast:Hide()
+        button.cooldown = CreateFrame("Cooldown", nil,
+            button, "CooldownFrameTemplate")
+        button.cooldown:SetAllPoints(button.icon)
+        view.abilityButtons[index] = button
+        -- Secure overlay: UIParent child, position and
+        -- attributes synced out of combat only; alpha
+        -- and the enter snippet cover combat.
+        local overlay = CreateFrame("Button",
+            "CharForeverPetAction" .. index, UIParent,
+            "SecureActionButtonTemplate, " ..
+            "SecureHandlerEnterLeaveTemplate, " ..
+            "SecureHandlerClickTemplate")
+        overlay.plainButton = button
+        overlay:SetWidth(abilitySize)
+        overlay:SetHeight(abilitySize)
+        overlay:SetPoint("TOPLEFT", UIParent,
+            "TOPLEFT", 0, 0)
+        overlay:SetAlpha(0)
+        overlay:EnableMouse(true)
+        overlay:SetHitRectInsets(0, 0, 0, 0)
+        overlay:SetFrameStrata("MEDIUM")
+        overlay:SetFrameLevel(1000)
+        overlay:RegisterForClicks("LeftButtonUp",
+            "RightButtonUp")
+        overlay:RegisterForDrag("LeftButton")
+        local overlayHighlight = overlay:CreateTexture(
+            nil, "HIGHLIGHT")
+        overlayHighlight:SetAllPoints(overlay)
+        overlayHighlight:SetTexture(
+            "Interface\\Buttons\\ButtonHilight-Square")
+        overlayHighlight:SetBlendMode("ADD")
+        if frame then
+            overlay:SetFrameRef("sheet", frame)
+        end
+        overlay:SetFrameRef("petpanel", panel)
+        overlay:SetAttribute("_onenter", [[
+            local sheet = self:GetFrameRef("sheet")
+            local petpanel = self:GetFrameRef("petpanel")
+            if sheet and sheet:IsShown() and petpanel and
+                petpanel:IsShown() then
+                if not self:IsShown() then self:Show() end
+            elseif self:IsShown() then
+                self:Hide()
+            end
+        ]])
+        overlay:SetScript("PreClick",
+            function(self, mouseButton)
+                local plain = self.plainButton
+                if not (frame and frame:IsShown() and
+                    currentTab == "pet" and panels.pet and
+                    panels.pet:IsShown()) then
+                    return
+                end
+                if mouseButton ~= "RightButton" or
+                    IsAltKeyDown() or IsShiftKeyDown() or
+                    IsControlKeyDown() then
+                    return
+                end
+                if not plain or plain.cfKind ~= "pet" or
+                    not plain.cfAutoCastAllowed then
+                    return
+                end
+                if InCombatLockdown() then
+                    F.Print("Autocast cannot be changed " ..
+                        "in combat.")
+                    return
+                end
+                if type(TogglePetAutocast) == "function" then
+                    pcall(TogglePetAutocast, plain.cfSlot)
+                end
+                F.ScheduleRefresh("all", 0.15)
+            end)
+        overlay:SetScript("OnDragStart", function(self)
+            local plain = self.plainButton
+            if not (frame and frame:IsShown() and
+                currentTab == "pet" and panels.pet and
+                panels.pet:IsShown()) then
+                return
+            end
+            if not plain or plain.cfKind ~= "pet" or
+                not plain.cfEnabled then
+                return
+            end
+            if InCombatLockdown() then
+                F.Print("Pet actions cannot be dragged " ..
+                    "in combat.")
+                return
+            end
+            if type(PickupPetAction) == "function" then
+                pcall(PickupPetAction, plain.cfSlot)
+            end
+        end)
+        if type(overlay.WrapScript) == "function" then
+            overlay:WrapScript(overlay, "PreClick", [[
+                local sheet = self:GetFrameRef("sheet")
+                local petpanel =
+                    self:GetFrameRef("petpanel")
+                if button == "LeftButton" and sheet and
+                    sheet:IsShown() and petpanel and
+                    petpanel:IsShown() and
+                    self:GetAttribute("cfenabled") == 1 then
+                    if self:GetAttribute("cfkind") ==
+                        "feed" then
+                        self:SetAttribute("type1", "spell")
+                        self:SetAttribute("spell1",
+                            self:GetAttribute("cfspell"))
+                    else
+                        self:SetAttribute("type1", "pet")
+                        self:SetAttribute("action1",
+                            self:GetAttribute("cfaction"))
+                    end
+                else
+                    self:SetAttribute("type1",
+                        self:GetAttribute("cfnoop"))
+                end
+                self:SetAttribute("type2",
+                    self:GetAttribute("cfnoop"))
+            ]])
+        end
+        overlay:HookScript("OnEnter", PetAbilityEnter)
+        overlay:HookScript("OnLeave", PetAbilityLeave)
+        F.securePetButtons[index] = overlay
+    end
 
     -- Right: stat table + resistances, like the photo.
     local rightFrame = CreateFrame("Frame", nil, panel)
@@ -10712,6 +11177,10 @@ pcall(eventFrame.RegisterEvent, eventFrame,
 pcall(eventFrame.RegisterEvent, eventFrame,
     "PET_BAR_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame,
+    "PET_BAR_UPDATE_COOLDOWN")
+pcall(eventFrame.RegisterEvent, eventFrame,
+    "SPELLS_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_PET_EXPERIENCE")
 pcall(eventFrame.RegisterEvent, eventFrame,
     "UNIT_HEALTH")
@@ -10860,9 +11329,16 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         return
     end
     if event == "BAG_UPDATE_COOLDOWN" or
-        event == "SPELL_UPDATE_COOLDOWN" then
+        event == "SPELL_UPDATE_COOLDOWN" or
+        event == "PET_BAR_UPDATE_COOLDOWN" then
         if frame and frame:IsShown() then
-            F.ScheduleRefresh("equipment", 0.15)
+            if currentTab == "pet" and
+                F.RefreshPetAbilities then
+                F.RefreshPetAbilities()
+            end
+            if event ~= "PET_BAR_UPDATE_COOLDOWN" then
+                F.ScheduleRefresh("equipment", 0.15)
+            end
         end
         return
     end
@@ -10885,6 +11361,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         event == "COMPANION_UPDATE" or
         event == "PET_UI_UPDATE" or
         event == "PET_BAR_UPDATE" or
+        event == "SPELLS_CHANGED" or
         event == "UNIT_PET_EXPERIENCE" or
         event == "UNIT_PET" or
         arg1 == "pet" or

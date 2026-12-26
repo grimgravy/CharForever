@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.53
+Version: 1.4.54
 
 ## Install
 
@@ -160,10 +160,20 @@ Version: 1.4.53
   client reports them. Values use the stock buff coloring:
   white normally, green only when buffed (Spell Bonus
   green when positive), red when reduced. With no pet out it shows
-  an empty state instead of stale numbers. Display only:
-  nothing is summoned, dismissed or fed from this tab, and
-  refreshes coalesce like the rest of the sheet (the model
-  reloads only when the pet changes).
+  an empty state instead of stale numbers. Below the bars
+  is the stock pet action bar (slots 1-10 in stock order:
+  Attack/Follow/Stay, the pet's abilities and its stance,
+  with stock tooltips, cooldowns, active-stance highlight
+  and autocast state), and Hunters also get the stock
+  **Feed Pet** spell beside it: click Feed Pet, then click
+  the food in your bags yourself -- no food is chosen or
+  fed automatically. Left-click casts the pet action like
+  the default pet bar, right-click toggles autocast (out
+  of combat; in combat it refuses with a chat message),
+  and dragging picks the pet action up like stock. One
+  click, one stock action, through secure overlays preset
+  out of combat; refreshes coalesce like the rest of the
+  sheet (the model reloads only when the pet changes).
 - Reputation tab in the reference layout, spanning the full
   window width under the tabs: grouped faction list on the
   left (group headers expand/collapse with the **+**/**-** on
@@ -867,6 +877,20 @@ Version: 1.4.53
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.54: the Pet tab now carries the stock pet
+  action bar (slots 1-10: Attack/Follow/Stay, the
+  pet's abilities and its stance, stock tooltips,
+  cooldowns, active highlight and autocast state)
+  and, for Hunters, the stock Feed Pet spell (6991)
+  beside it -- click Feed Pet, then click the food
+  in your bags yourself; no food is chosen or fed
+  automatically. Left-click casts through secure
+  overlays preset out of combat, right-click toggles
+  autocast like the default pet bar (refused with a
+  chat message in combat), drag picks the pet action
+  up like stock. The pet model area is slightly
+  shorter to fit the bar under the health/power/XP
+  bars.
 - 1.4.53: audited the Pet tab against the stock
   3.3.5 pet paperdoll (Alan's photo of its top-left
   icons). The missing pieces are in: the two gold
