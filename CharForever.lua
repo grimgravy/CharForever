@@ -1,10 +1,10 @@
--- CharForever 1.4.30
+-- CharForever 1.4.31
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.30"
+local VERSION = "1.4.31"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -586,9 +586,15 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
             RegisterStateDriver(overlay, "cfmod",
                 "[mod:alt] alt; [mod:shift] shift; " ..
                 "[mod:ctrl] ctrl; nomod")
+            -- 1.4.31 (Alan photo: "Unknown macro option:
+            -- stance:3"): the 3.3.5 shapeshift conditional
+            -- is form:n, never stance:n. Every macro
+            -- conditional in this file was audited -- the
+            -- cfform driver below and the /equipslot
+            -- [combat] weapon macro (plain and Alt+left
+            -- click) use form/combat only, no stance.
             RegisterStateDriver(overlay, "cfform",
-                "[form:1] 1; [form:2] 2; [form:3] 3; " ..
-                "[form:4] 4; [form:5] 5; [form:6] 6; 0")
+                "[form:1] 1; [form:2] 2; [form:3] 3; [form:4] 4; [form:5] 5; [form:6] 6; 0")
         end
     end
     return overlay
@@ -8433,6 +8439,15 @@ SlashCmdList["CHARFOREVER"] = function(msg)
                     " macro=" ..
                     tostring(overlay:GetAttribute(
                         "macrotext1")) ..
+                    " alt-type1=" ..
+                    tostring(overlay:GetAttribute(
+                        "alt-type1")) ..
+                    " alt-macro=" ..
+                    tostring(overlay:GetAttribute(
+                        "alt-macrotext1")) ..
+                    " cfform=" ..
+                    tostring(overlay:GetAttribute(
+                        "state-cfform")) ..
                     " expected=" ..
                     tostring(overlay.expectedLink) ..
                     " locked=" ..

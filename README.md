@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.30
+Version: 1.4.31
 
 ## Install
 
@@ -573,3 +573,15 @@ Version: 1.4.30
   blocked with a chat message. CharForever only --
   BagForever keeps its stock bag shortcuts with no Alt
   function. All other shortcuts unchanged.
+
+- 1.4.31: "Unknown macro option: stance:3" (Alan photo,
+  Alt swap list open): the 3.3.5 shapeshift macro
+  conditional is [form:n], never [stance:n], and every
+  macro conditional in the addon was audited to use form
+  only -- the secure
+  form state driver that re-arms the weapon-swap buttons
+  on shapeshift uses [form:1]..[form:6] only. Alt+left
+  click swap/remove and the in-combat weapon swap macro
+  (/equipslot [combat], plain and Alt+left click) are
+  unchanged; `/charforever debug` now also shows each
+  weapon slot's alt-type1, alt macro and cfform state.
