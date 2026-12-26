@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.47
+Version: 1.4.48
 
 ## Install
 
@@ -154,8 +154,9 @@ Version: 1.4.47
   Spirit, Power, Damage, Spell Bonus and Armor -- plus
   Arcane/Fire/Nature/Frost/Shadow resistances with school
   icons, and diet, loyalty and remaining time where the
-  client reports them. Values use the stock buff coloring
-  (green boosted, red reduced). With no pet out it shows
+  client reports them. Values use the stock buff coloring:
+  white normally, green only when buffed (Spell Bonus
+  green when positive), red when reduced. With no pet out it shows
   an empty state instead of stale numbers. Display only:
   nothing is summoned, dismissed or fed from this tab, and
   refreshes coalesce like the rest of the sheet (the model
@@ -864,6 +865,17 @@ Version: 1.4.47
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.48: Pet tab stat values now color exactly like
+  the stock 3.3.5 pet paperdoll -- white normally,
+  green only when the API reports a positive buff
+  amount, red when it reports a negative one. Armor
+  was always green (UnitArmor's armor return was read
+  as the buff amount; the real buff amounts are the
+  fourth/fifth returns), Damage now colors from
+  UnitDamage's physical bonus amounts, Spell Bonus is
+  green when positive (like the +201 in Alan's photo)
+  and white at zero, and Power adds the negative buff
+  amount instead of subtracting it.
 - 1.4.47: the Pet tab now exists only for Hunter,
   Warlock, Mage and Death Knight, like the stock
   3.3.5 pet paperdoll. Other classes get no Pet tab

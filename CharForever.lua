@@ -1,10 +1,23 @@
--- CharForever 1.4.47
+-- CharForever 1.4.48
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.47"
+local VERSION = "1.4.48"
+-- 1.4.48 (Alan photo: pet stat values green): Pet tab
+-- values now color exactly like the stock 3.3.5 pet
+-- paperdoll -- white normally, green only when the
+-- API reports a positive buff amount, red when it
+-- reports a negative one (negBuff is negative). Armor
+-- was always green because UnitArmor's third return
+-- (the armor value itself) was read as posBuff; the
+-- real posBuff/negBuff are the fourth/fifth returns.
+-- Damage now colors from UnitDamage's physical bonus
+-- amounts and Spell Bonus is green when positive
+-- (it is a bonus, like the +201 in Alan's photo),
+-- red when negative, white at zero. Power also adds
+-- negBuff instead of subtracting it.
 -- 1.4.47 (Alan: "essa tabela tem que ser para essas
 -- classes como do padrao de wow 3.3.5"): the Pet tab
 -- now exists only for Hunter, Warlock, Mage and Death
@@ -9485,7 +9498,14 @@ end
 function F.SetActivePetValue(row, text, posBuff, negBuff)
     if not row then return end
     row.value:SetText(text or "-")
-    if negBuff and negBuff > 0 then
+    -- Stock pet paperdoll coloring: white normally,
+    -- green only with a positive buff amount, red with
+    -- a negative one. The 3.3.5 APIs report negBuff as
+    -- a negative number (UnitStat, UnitArmor,
+    -- UnitAttackPower, UnitDamage, UnitResistance),
+    -- and any negative amount wins over a positive
+    -- one, like the player sheet.
+    if negBuff and negBuff < 0 then
         row.value:SetTextColor(1, 0.25, 0.25)
     elseif posBuff and posBuff > 0 then
         row.value:SetTextColor(0.2, 1, 0.2)
@@ -9664,7 +9684,9 @@ F.RefreshActivePet = function()
     F.SetActivePetBar(view.xpBar, currXP, nextXP, xpText)
 
     -- Base stats, effective value with stock buff
-    -- coloring (red if any negative buff, else green).
+    -- coloring: white normally, green only when the
+    -- API reports a positive buff amount, red when it
+    -- reports a negative one (negBuff is negative).
     local statLabels = { "Strength", "Agility", "Stamina",
         "Intellect", "Spirit" }
     for i, label in ipairs(statLabels) do
@@ -9676,26 +9698,41 @@ F.RefreshActivePet = function()
     local apBase, apPos, apNeg =
         F.Call(UnitAttackPower, "pet")
     local attackPower = apBase and
-        (apBase + (apPos or 0) - (apNeg or 0)) or nil
+        (apBase + (apPos or 0) + (apNeg or 0)) or nil
     F.SetActivePetValue(view.rows.Power,
         F.FormatNum(attackPower), apPos, apNeg)
-    local dmgLow, dmgHigh = F.Call(UnitDamage, "pet")
+    -- UnitDamage returns low, high, offLow, offHigh and
+    -- the physical bonus amounts from buffs/debuffs;
+    -- color Damage from those, like the stock sheet.
+    local dmgLow, dmgHigh, _, _, dmgPos, dmgNeg =
+        F.Call(UnitDamage, "pet")
     local damageText = "-"
     if dmgLow and dmgHigh then
         damageText = math.floor(dmgLow) .. " - " ..
             math.floor(dmgHigh)
     end
-    F.SetActivePetValue(view.rows.Damage, damageText)
+    F.SetActivePetValue(view.rows.Damage, damageText,
+        dmgPos, dmgNeg)
     local spellBonus
     if type(GetPetSpellBonusDamage) == "function" then
         local ok, value = pcall(GetPetSpellBonusDamage)
         if ok then spellBonus = tonumber(value) end
     end
+    -- Spell Bonus is itself a bonus amount (inherited
+    -- spell damage): the stock pet sheet shows it
+    -- green when positive (Alan's photo: +201 green),
+    -- white at zero.
     F.SetActivePetValue(view.rows["Spell Bonus"],
         spellBonus and
         ((spellBonus > 0 and "+" or "") ..
-            F.FormatNum(spellBonus)) or "-")
-    local _, armor, armorPos, armorNeg =
+            F.FormatNum(spellBonus)) or "-",
+        spellBonus and spellBonus > 0 and spellBonus or nil,
+        spellBonus and spellBonus < 0 and spellBonus or nil)
+    -- UnitArmor returns base, effective, armor, posBuff,
+    -- negBuff: the buff amounts are the fourth/fifth
+    -- returns. Reading the third (the armor value
+    -- itself) as posBuff made Armor always green.
+    local _, armor, _, armorPos, armorNeg =
         F.Call(UnitArmor, "pet")
     F.SetActivePetValue(view.rows.Armor,
         F.FormatNum(armor), armorPos, armorNeg)
