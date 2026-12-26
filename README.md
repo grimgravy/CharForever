@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.52
+Version: 1.4.53
 
 ## Install
 
@@ -147,8 +147,11 @@ Version: 1.4.52
 - Pet tab for your active Hunter pet, Warlock demon, Mage
   Water Elemental or Death Knight ghoul, like the stock pet
   paperdoll: full-width view covering the paperdoll with a
-  3D model (drag to rotate), portrait, name, level and
-  family, happiness (Hunter pets, with its damage
+  3D model (drag to rotate, plus the stock gold
+  rotate-left/right buttons over it, hold to keep
+  turning), portrait, name, level and family,
+  happiness (Hunter pets, stock green/yellow/red
+  face icon with its tooltip, plus the text with its damage
   percentage), health/power and experience bars, and the
   stat table -- Strength, Agility, Stamina, Intellect,
   Spirit, Power, Damage, Spell Bonus and Armor -- plus
@@ -864,6 +867,14 @@ Version: 1.4.52
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.53: audited the Pet tab against the stock
+  3.3.5 pet paperdoll (Alan's photo of its top-left
+  icons). The missing pieces are in: the two gold
+  rotate buttons over the pet model (hold to keep
+  turning, drag still works) and the stock
+  happiness face icon under them (green happy,
+  yellow content, red unhappy, stock tooltip),
+  shown only for a Hunter pet reporting happiness.
 - 1.4.52: the Pet tab diet is now its own full-size
   row under Resistances (gold "Diet:" label, white
   value, like the stock pet sheet) instead of small

@@ -1,10 +1,23 @@
--- CharForever 1.4.52
+-- CharForever 1.4.53
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.52"
+local VERSION = "1.4.53"
+-- 1.4.53 (Alan photo of the stock pet panel top-left
+-- icons, "e o que falta verifique"): audited the Pet
+-- tab against the stock 3.3.5 PetPaperDollFrame. The
+-- missing pieces were its two rotate buttons and the
+-- happiness face icon under them. Both are in now:
+-- gold rotate-left/right buttons over the pet model
+-- (hold to keep turning, drag still works) and the
+-- stock UI-PetHappiness face (green happy, yellow
+-- content, red unhappy) with the stock tooltip,
+-- shown only for a Hunter pet that reports happiness.
+-- Everything else stock was already there: portrait,
+-- name, level/family, health/power/XP bars, stat
+-- table, resistances, diet, loyalty, remaining time.
 -- 1.4.52 (Alan: "faltou o diet: meat"): the Pet tab
 -- diet was a small faded line squeezed against the
 -- bottom border under the resistances, easy to miss
@@ -9567,6 +9580,9 @@ F.RefreshActivePet = function()
         view.name:SetText("No active pet")
         view.levelLine:SetText("")
         view.happiness:SetText("")
+        if view.happinessIcon then
+            view.happinessIcon:Hide()
+        end
         view.empty:Show()
         if view.model then view.model:Hide() end
         view.icon:SetTexture(
@@ -9606,8 +9622,11 @@ F.RefreshActivePet = function()
     -- Happiness (Hunter pets): 1 Unhappy, 2 Content,
     -- 3 Happy, plus the damage percentage it gives.
     local happinessText = ""
+    if view.happinessIcon then
+        view.happinessIcon:Hide()
+    end
     if type(GetPetHappiness) == "function" then
-        local ok, happiness, damagePct =
+        local ok, happiness, damagePct, loyaltyRate =
             pcall(GetPetHappiness)
         if ok and happiness then
             local word = happiness == 3 and "Happy" or
@@ -9625,6 +9644,21 @@ F.RefreshActivePet = function()
                     view.happiness:SetTextColor(1, 0.82, 0.25)
                 else
                     view.happiness:SetTextColor(1, 0.25, 0.25)
+                end
+                -- Stock happiness face, like the original
+                -- pet panel: UI-PetHappiness texcoords per
+                -- level (3 happy green, 2 content, 1
+                -- unhappy), stock tooltip on hover.
+                if view.happinessIcon and
+                    view.happinessIcon.texture then
+                    local left = (3 - happiness) * 0.1875
+                    view.happinessIcon.texture:SetTexCoord(
+                        left, left + 0.1875, 0, 0.359375)
+                    view.happinessIcon.happiness = happiness
+                    view.happinessIcon.damagePct = damagePct
+                    view.happinessIcon.loyaltyRate =
+                        loyaltyRate
+                    view.happinessIcon:Show()
                 end
             end
         end
@@ -10025,6 +10059,71 @@ function F.CreateActivePetPanel(parent)
             F.activePetModelKey = nil
         end)
     end
+    -- Stock pet panel top-left icons (Alan's photo):
+    -- rotate left / rotate right over the model, with
+    -- the happiness face under them. Hold a rotate
+    -- button to keep turning; dragging still works.
+    local function RotatePetModel(step)
+        F.activePetFacing =
+            (F.activePetFacing or 0.6) + step
+        if view.model and view.model.SetFacing then
+            pcall(view.model.SetFacing, view.model,
+                F.activePetFacing)
+        end
+    end
+    if F.CreateModelButton then
+        local rotLeft = F.CreateModelButton(modelFrame,
+            "rotleft", 8, -8, function(elapsed)
+                RotatePetModel(-(elapsed and
+                    elapsed * 1.6 or 0.18))
+            end, "Rotate left (hold)", true)
+        local rotRight = F.CreateModelButton(modelFrame,
+            "rotright", 40, -8, function(elapsed)
+                RotatePetModel(elapsed and
+                    elapsed * 1.6 or 0.18)
+            end, "Rotate right (hold)", true)
+        local level = modelFrame:GetFrameLevel() + 5
+        rotLeft:SetFrameLevel(level)
+        rotRight:SetFrameLevel(level)
+    end
+    local happinessIcon = CreateFrame("Frame", nil,
+        modelFrame)
+    happinessIcon:SetWidth(30)
+    happinessIcon:SetHeight(30)
+    happinessIcon:SetPoint("TOPLEFT", modelFrame,
+        "TOPLEFT", 8, -38)
+    happinessIcon:SetFrameLevel(
+        modelFrame:GetFrameLevel() + 5)
+    happinessIcon:EnableMouse(true)
+    happinessIcon.texture =
+        happinessIcon:CreateTexture(nil, "OVERLAY")
+    happinessIcon.texture:SetAllPoints(happinessIcon)
+    happinessIcon.texture:SetTexture(
+        "Interface\\PetPaperDollFrame\\UI-PetHappiness")
+    happinessIcon.texture:SetTexCoord(0, 0.1875,
+        0, 0.359375)
+    happinessIcon:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        local word = _G["PET_HAPPINESS" ..
+            (self.happiness or 3)]
+        GameTooltip:SetText(word or "Happiness")
+        if self.damagePct and PET_DAMAGE_PERCENTAGE then
+            GameTooltip:AddLine(string.format(
+                PET_DAMAGE_PERCENTAGE, self.damagePct),
+                1, 1, 1)
+        end
+        if self.loyaltyRate and
+            self.loyaltyRate > 0 and GAINING_LOYALTY then
+            GameTooltip:AddLine(GAINING_LOYALTY,
+                0.2, 1, 0.2)
+        end
+        GameTooltip:Show()
+    end)
+    happinessIcon:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+    happinessIcon:Hide()
+    view.happinessIcon = happinessIcon
     view.empty = modelFrame:CreateFontString(nil, "OVERLAY",
         "GameFontNormal")
     view.empty:SetPoint("TOPLEFT", modelFrame, "TOPLEFT",
