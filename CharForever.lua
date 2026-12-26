@@ -1,10 +1,10 @@
--- CharForever 1.4.36
+-- CharForever 1.4.37
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.36"
+local VERSION = "1.4.37"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -418,6 +418,27 @@ end
 -- IsShown-guarded. Insecure code opening the plain
 -- flyout in combat never touches the secure rows
 -- (protected); it only fades them (alpha is allowed).
+--
+-- 1.4.37 (Alan photo: "That weapon is not armed in this
+-- list (bags changed since combat started...)"): the
+-- preset only ran while the sheet was shown out of
+-- combat, so bag/equipment changes with the sheet closed
+-- left stale rows, and one swap in combat re-sorted the
+-- list away from its preset rows. Now the preset runs
+-- out of combat regardless of the sheet (debounced while
+-- closed, the sheet shown at alpha 0 in the same
+-- execution when hidden), every weapon that was in the
+-- bags or equipped at preset time is pooled as a preset
+-- name macro on the weapon-slot overlay (cfn<itemID>
+-- attributes) that a row's secure PreClick snippet
+-- selects when its exact preset row no longer matches,
+-- and a weapon list opened in combat aligns the plain
+-- menu onto the preset row overlays (moving the plain
+-- menu is allowed in combat; moving secure rows is
+-- not). Only a weapon first looted during combat cannot
+-- be armed until combat ends -- no secure attribute may
+-- be created for it in combat -- and right-clicking it
+-- in the bags equips it the stock way.
 function F.SecureEquipMacro(slot, bag, bagSlot, combatOnly)
     if combatOnly == "nocombat" then
         -- Armor/trinket/tabard/ammo rows: never equip in
@@ -677,8 +698,7 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
                 local menu = self:GetFrameRef("menu")
                 if menu and menu:IsShown() and
                     menu:GetAttribute("cfslot") ==
-                    self:GetAttribute("cfslot") and
-                    self:GetAttribute("cfhasitem") == 1 then
+                    self:GetAttribute("cfslot") then
                     if not self:IsShown() then self:Show() end
                 elseif self:IsShown() then
                     self:Hide()
@@ -717,17 +737,38 @@ function F.WrapSecureEquipPreClick(overlay, rowSlot)
         return
     end
     if rowSlot then
+        -- 1.4.37: exact preset row runs its coordinate
+        -- macro; a row whose item moved/re-sorted in
+        -- combat runs the pooled preset name macro for
+        -- that item (cfn<itemID> on the weapon-slot
+        -- overlay, preset out of combat), so bag changes
+        -- and a first swap no longer un-arm the list.
         overlay:WrapScript(overlay, "PreClick", [[
             local menu = self:GetFrameRef("menu")
             local row = self:GetFrameRef("row")
+            local macro
             if button == "LeftButton" and menu and
                 menu:IsShown() and
                 menu:GetAttribute("cfslot") ==
                 self:GetAttribute("cfslot") and
                 menu:GetAttribute("cfscroll") == "0" and
-                self:GetAttribute("cfhasitem") == 1 and
-                row and row:GetAttribute("cflink") ==
-                self:GetAttribute("cfexpectedlink") then
+                row then
+                if self:GetAttribute("cfhasitem") == 1 and
+                    row:GetAttribute("cflink") ==
+                    self:GetAttribute("cfexpectedlink") then
+                    macro = self:GetAttribute("cfcoordmacro")
+                else
+                    local wslot = self:GetFrameRef("wslot")
+                    local id = row:GetAttribute("cfitemid")
+                    if wslot and id and id ~= "" then
+                        macro = wslot:GetAttribute(
+                            "cfn" .. id)
+                    end
+                end
+            end
+            if macro and macro ~= "" then
+                self:SetAttribute("macrotext1", macro)
+                self:SetAttribute("alt-macrotext1", macro)
                 self:SetAttribute("type1", "macro")
                 self:SetAttribute("alt-type1", "macro")
             else
@@ -828,11 +869,13 @@ function F.SyncSecureEquipOverlay(overlay, plain, slot, bag,
         overlay:SetAttribute("macrotext1", macro)
         overlay:SetAttribute("alt-type1", "macro")
         overlay:SetAttribute("alt-macrotext1", macro)
+        overlay:SetAttribute("cfcoordmacro", macro)
     else
         overlay:SetAttribute("type1", noop)
         overlay:SetAttribute("alt-type1", noop)
         overlay:SetAttribute("macrotext1", "")
         overlay:SetAttribute("alt-macrotext1", "")
+        overlay:SetAttribute("cfcoordmacro", "")
     end
     if armed then
         overlay:EnableMouse(true)
@@ -942,14 +985,57 @@ function F.SyncSecureWeaponButtons()
         end
     end
     -- Keep the dedicated weapon swap-row presets fresh
-    -- whenever the sheet is up out of combat, so a list
-    -- first opened in combat is already armed. The
+    -- out of combat whether the sheet is up or closed
+    -- (1.4.37: bag changes with the sheet closed used to
+    -- leave stale rows for the next combat). The
     -- signature guard above means this expensive preset
     -- runs once per bag/equipment/geometry change, not
-    -- on every open, tab switch or slot hover.
-    if open and F.PresetWeaponSwapOverlays then
-        F.PresetWeaponSwapOverlays()
+    -- on every open, tab switch or slot hover; while the
+    -- sheet is closed it is debounced so looting does
+    -- not re-preset on every BAG_UPDATE.
+    if F.PresetWeaponSwapOverlays then
+        if open then
+            F.PresetWeaponSwapOverlays()
+        elseif F.ScheduleWeaponPreset then
+            F.ScheduleWeaponPreset()
+        end
     end
+end
+
+-- Debounced closed-sheet preset (1.4.37): coalesce a
+-- burst of bag changes into one preset a moment later.
+-- If combat starts first, the pooled macros from the
+-- last preset still arm every weapon that was already
+-- in the bags, and the signature is cleared so combat
+-- end re-presets.
+function F.ScheduleWeaponPreset()
+    if InCombatLockdown() then return end
+    if not F.weaponPresetTimer then
+        local timer = CreateFrame("Frame", nil, UIParent)
+        timer:SetWidth(1)
+        timer:SetHeight(1)
+        timer:SetAlpha(0)
+        timer:EnableMouse(false)
+        timer:SetScript("OnUpdate", function(self)
+            if not F.weaponPresetAt or
+                GetTime() < F.weaponPresetAt then
+                return
+            end
+            F.weaponPresetAt = nil
+            self:Hide()
+            if InCombatLockdown() then
+                F.weaponPresetSignature = nil
+            elseif F.PresetWeaponSwapOverlays and
+                F.weaponPresetDoneSignature ~=
+                F.WeaponPresetSignature() then
+                F.PresetWeaponSwapOverlays()
+            end
+        end)
+        timer:Hide()
+        F.weaponPresetTimer = timer
+    end
+    F.weaponPresetAt = GetTime() + 0.35
+    F.weaponPresetTimer:Show()
 end
 
 
@@ -1293,17 +1379,17 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
         -- click the weapon slot, or a preset swap-list
         -- row) run /equipslot instead; reaching here
         -- means that row overlay was not preset for this
-        -- item (bags changed since combat started, so
-        -- the preset row holds a different weapon), so
-        -- point at the paths that still work. Opening
-        -- the list re-arms the preset rows securely
-        -- (1.4.34), so no modifier tap is needed.
-        F.Print("That weapon is not armed in this list " ..
-            "(bags changed since combat started, or the " ..
-            "sheet moved): hold Alt over the weapon slot " ..
-            "and click a row, left-click the slot to swap " ..
-            "the best alternative, or right-click the " ..
-            "weapon in your bags.")
+        -- item: since 1.4.37 every weapon in the bags or
+        -- equipped before combat is pooled, so this is a
+        -- weapon first looted during combat, which no
+        -- secure attribute may be created for until
+        -- combat ends. Point at the paths that still
+        -- work instead of looping back to this list.
+        F.Print("That weapon entered your bags during " ..
+            "combat, so it cannot be armed until combat " ..
+            "ends: right-click it in your bags to equip " ..
+            "it, or left-click the weapon slot to swap " ..
+            "the best preset alternative.")
         F.CloseSwapMenu()
         return false
     end
@@ -1660,17 +1746,35 @@ function F.CreateSwapMenu()
                 row, false, slot)
             overlay:SetFrameStrata("FULLSCREEN_DIALOG")
             overlay:SetFrameLevel(1011)
+            -- Armed = exact preset row, or pooled preset
+            -- name macro for this item (1.4.37: bags
+            -- changed / list re-sorted in combat).
             local function RowMatches()
-                return swapMenu and swapMenu:IsShown() and
+                if not (swapMenu and swapMenu:IsShown() and
                     swapSlot == slot and row.link and
-                    overlay.expectedLink == row.link and
-                    swapMenu:GetAttribute("cfscroll") == "0"
+                    swapMenu:GetAttribute("cfscroll") ==
+                    "0") then
+                    return false
+                end
+                if overlay.expectedLink == row.link then
+                    return true
+                end
+                local id = string.match(row.link,
+                    "item:(%d+)")
+                return id and F.weaponPool and
+                    F.weaponPool[slot] and
+                    F.weaponPool[slot][id] and true or false
+            end
+            if secureWeaponButtons[slot] then
+                overlay:SetFrameRef("wslot",
+                    secureWeaponButtons[slot])
             end
             -- HookScript, not SetScript: the enter/leave
             -- template's own OnEnter/OnLeave scripts run
             -- the secure _onenter/_onleave snippets.
             overlay:HookScript("OnEnter", function()
-                if RowMatches() then
+                if swapMenu and swapMenu:IsShown() and
+                    swapSlot == slot and row.link then
                     local onEnter = row:GetScript("OnEnter")
                     if onEnter then onEnter(row) end
                 else
@@ -1689,6 +1793,14 @@ function F.CreateSwapMenu()
                     if F.IsPlainLeftClick(mouseButton) or
                         F.IsAltLeftClick(mouseButton) then
                         if RowMatches() then
+                            -- Plain fields only (not secure
+                            -- attributes): the swap check
+                            -- must expect the clicked item,
+                            -- not the preset row's item.
+                            self.targetSlot = slot
+                            self.bag, self.bagSlot =
+                                row.bag, row.bagSlot
+                            self.expectedLink = row.link
                             F.SecureEquipPreClick(self)
                         elseif row.link then
                             F.EquipBagItem(row.bag, row.bagSlot,
@@ -1793,25 +1905,109 @@ end
 -- it again in the same execution (no frame renders in
 -- between, so nothing flickers), syncing each slot's
 -- overlays at the exact menu geometry with that list's
--- items. Called whenever the sheet is shown out of
--- combat (SyncSecureWeaponButtons), so bags/equipment
--- changes refresh the presets before combat starts.
+-- items and pooling each candidate as a preset name
+-- macro. Called on every bag/equipment/geometry change
+-- out of combat, sheet open or closed (debounced while
+-- closed), so the rows are armed before combat starts
+-- regardless of whether the sheet was opened.
 function F.PresetWeaponSwapOverlays()
     if InCombatLockdown() or F.presettingSwap or
-        not frame or not frame:IsShown() or not swapMenu or
-        swapMenu:IsShown() then
-        return
+        not frame or not swapMenu then
+        return false
     end
+    -- Preserve a list the user has open out of combat:
+    -- close it, preset every weapon slot, reopen it.
+    local reopenSlot, reopenAnchor, reopenSide, reopenAlt
+    if swapMenu:IsShown() then
+        reopenSlot = swapSlot
+        reopenAnchor = F.swapAnchor
+        reopenSide = F.swapSide
+        reopenAlt = F.swapAltHover
+        F.CloseSwapMenu()
+    end
+    -- 1.4.37: preset even with the sheet closed (bag
+    -- changes while closed used to leave stale rows).
+    -- Show the plain sheet at alpha 0 for this one
+    -- execution so menu/row geometry computes exactly
+    -- as when open; nothing renders in between, and
+    -- OnShow/OnHide stay quiet while presetting.
+    local wasShown = frame:IsShown()
+    local oldAlpha = frame:GetAlpha()
     F.presettingSwap = true
+    if not wasShown then
+        frame:SetAlpha(0)
+        frame:Show()
+    end
+    if not F.weaponPool then F.weaponPool = {} end
     for slot = 16, 18 do
         local arrow = swapArrows[slot]
         if arrow then
             F.OpenSwapMenu(slot, arrow, arrow.side)
+            -- Pool every candidate (top 20) plus the
+            -- equipped weapon as preset name macros on
+            -- the weapon-slot overlay, so a row click in
+            -- combat equips the labelled weapon even
+            -- after bags move or the list re-sorts, and
+            -- the swapped-out weapon can be clicked back
+            -- in from the list.
+            local pool = {}
+            local function PoolItem(link)
+                if not link then return end
+                local id = string.match(link, "item:(%d+)")
+                local name = GetItemInfo(link)
+                if id and name and not pool[id] then
+                    pool[id] = true
+                end
+            end
+            for index = 1, math.min(20, #swapRows) do
+                PoolItem(swapRows[index].link)
+            end
+            PoolItem(GetInventoryItemLink("player", slot))
+            local slotOverlay = secureWeaponButtons[slot]
+            if slotOverlay and slotOverlay.targetSlot then
+                -- Re-seat the slot overlay too while the
+                -- sheet geometry is computable (it may
+                -- have been synced while hidden).
+                F.SyncSecureEquipOverlay(slotOverlay,
+                    equipButtons[slot], slot,
+                    slotOverlay.bag, slotOverlay.bagSlot,
+                    slotOverlay.expectedLink, wasShown,
+                    "MEDIUM", 1001, true, true)
+            end
+            if slotOverlay then
+                for id in pairs(F.weaponPool[slot] or {}) do
+                    if not pool[id] then
+                        slotOverlay:SetAttribute(
+                            "cfn" .. id, nil)
+                    end
+                end
+                for id in pairs(pool) do
+                    local name = GetItemInfo(
+                        "item:" .. id)
+                    if name then
+                        slotOverlay:SetAttribute("cfn" .. id,
+                            "/equipslot [combat] " .. slot ..
+                            " " .. name)
+                    end
+                end
+            end
+            F.weaponPool[slot] = pool
             F.CloseSwapMenu()
         end
     end
+    if not wasShown then
+        frame:Hide()
+        frame:SetAlpha(oldAlpha)
+    end
     F.presettingSwap = false
     F.FadeWeaponSwapOverlays()
+    F.weaponPresetDoneSignature =
+        F.WeaponPresetSignature()
+    if reopenSlot and wasShown and reopenAnchor then
+        F.OpenSwapMenu(reopenSlot, reopenAnchor,
+            reopenSide, reopenAlt)
+    end
+    return true
 end
 
 -- Position/preset the swap-list secure overlays over the
@@ -1896,11 +2092,14 @@ function F.SyncSecureSwapButtons()
                         row:GetBottom() and menuBottom and
                         row:GetBottom() >= menuBottom
                     if InCombatLockdown() then
+                        local id = row.link and
+                            string.match(row.link,
+                                "item:(%d+)")
                         local matches =
-                            overlay.targetSlot == slot and
-                            overlay.bag == row.bag and
-                            overlay.bagSlot == row.bagSlot and
-                            overlay.expectedLink == row.link
+                            overlay.expectedLink == row.link or
+                            (id and F.weaponPool and
+                            F.weaponPool[slot] and
+                            F.weaponPool[slot][id])
                         overlay:SetAlpha(
                             (visible and matches) and 1 or 0)
                     else
@@ -1917,6 +2116,44 @@ function F.SyncSecureSwapButtons()
             end
         end
     end
+end
+
+-- Align the plain swap menu onto the preset secure row
+-- overlays in combat (1.4.37). The secure rows were
+-- positioned out of combat and cannot move in combat;
+-- the plain menu can, so shift it by the row-1 delta.
+-- Guarded to a sane delta and to rows that were actually
+-- preset, so a never-preset list stays by the sheet.
+function F.AlignSwapMenuToWeaponRows(slot)
+    local rows = secureWeaponSwapButtons[slot]
+    local overlay = rows and rows[1]
+    local row = swapRows and swapRows[1]
+    if not overlay or not row or not swapMenu or
+        not overlay:GetLeft() or not overlay:GetTop() or
+        not row:GetLeft() or not row:GetTop() or
+        not swapMenu:GetLeft() or not swapMenu:GetTop() then
+        return
+    end
+    local pool = F.weaponPool and F.weaponPool[slot]
+    if not overlay.expectedLink and
+        not (pool and next(pool)) then
+        return
+    end
+    local uiScale = UIParent:GetEffectiveScale()
+    local rowRatio = row:GetEffectiveScale() / uiScale
+    local menuRatio = swapMenu:GetEffectiveScale() / uiScale
+    local dx = overlay:GetLeft() - row:GetLeft() * rowRatio
+    local dy = overlay:GetTop() - row:GetTop() * rowRatio
+    if math.abs(dx) > 600 or math.abs(dy) > 600 then
+        return
+    end
+    if math.abs(dx) < 0.5 and math.abs(dy) < 0.5 then
+        return
+    end
+    swapMenu:ClearAllPoints()
+    swapMenu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+        swapMenu:GetLeft() * menuRatio + dx,
+        swapMenu:GetTop() * menuRatio + dy)
 end
 
 -- altHover (1.4.36): opened by holding Alt over the slot.
@@ -1937,6 +2174,8 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
         return
     end
     swapSlot = slot
+    F.swapAnchor = anchor
+    F.swapSide = side
     F.swapAltHover = altHover and true or false
     F.swapLeaveAt = nil
     -- Plain-frame attributes the dedicated weapon row
@@ -2025,6 +2264,8 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
         local row = F.GetSwapRow(index)
         row.bag, row.bagSlot, row.link = item.bag, item.bagSlot, item.link
         row:SetAttribute("cflink", item.link or "")
+        row:SetAttribute("cfitemid",
+            string.match(item.link or "", "item:(%d+)") or "")
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", swapChild, "TOPLEFT", 0,
             -(index - 1) * 31)
@@ -2044,6 +2285,7 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
         swapRows[index].bagSlot = nil
         swapRows[index].link = nil
         swapRows[index]:SetAttribute("cflink", "")
+        swapRows[index]:SetAttribute("cfitemid", "")
     end
     swapChild:SetHeight(math.max(30, #items * 31))
     local bar = _G["CharForeverSwapScrollScrollBar"]
@@ -2075,6 +2317,13 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
         local point, relative, relPoint, x, y = swapMenu:GetPoint()
         swapMenu:SetPoint(point, relative, relPoint, x,
             y + ((frameBottom + 4) - menuBottom))
+    end
+    -- 1.4.37: in combat the secure rows cannot move, so
+    -- move the plain menu onto them instead (sheet moved
+    -- or menu height/clamp changed since the preset).
+    if InCombatLockdown() and F.IsWeaponSlot(slot) and
+        F.AlignSwapMenuToWeaponRows then
+        F.AlignSwapMenuToWeaponRows(slot)
     end
     F.SyncSecureSwapButtons()
 end
@@ -8606,10 +8855,12 @@ function F.CreateMainFrame()
     F.ApplySidePanel(F.GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
+        if F.presettingSwap then return end
         F.SyncSecureUseButtons()
         F.CloseSwapMenu()
     end)
     frame:SetScript("OnShow", function()
+        if F.presettingSwap then return end
         -- SelectTab already refreshes everything and syncs
         -- the secure buttons; doing both here too doubled
         -- the open cost (1.4.29 freeze on pressing C).
@@ -9026,8 +9277,15 @@ SlashCmdList["CHARFOREVER"] = function(msg)
                     end
                 end
             end
+            local poolCount = 0
+            if F.weaponPool and F.weaponPool[slot] then
+                for _ in pairs(F.weaponPool[slot]) do
+                    poolCount = poolCount + 1
+                end
+            end
             F.Print("weapon swap list " .. slot ..
                 " preset rows=" .. armed ..
+                " pool=" .. poolCount ..
                 " shown rows=" .. shownRows ..
                 " menu shown=" ..
                 tostring(swapMenu and swapMenu:IsShown()) ..

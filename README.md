@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.36
+Version: 1.4.37
 
 ## Install
 
@@ -68,9 +68,12 @@ Version: 1.4.36
   securely, with no extra modifier tap. In combat a weapon
   list shows only the 10 preset rows and does not scroll,
   and armor/trinket/tabard/ammo rows and Place In Bags
-  refuse with a chat message (weapons only). Bags changing
-  in combat un-arms the affected rows (chat message) instead
-  of equipping a different weapon than the label shows.
+  refuse with a chat message (weapons only). Every weapon
+  that was in your bags or equipped before combat stays
+  armed in the list even if bags move or the list re-sorts
+  after a swap; only a weapon first looted during combat
+  cannot be armed until combat ends (right-click it in
+  your bags to equip it).
 - Shortcuts match the original WoW 3.3.5 paperdoll defaults,
   exact modifiers only: plain **left-click** picks up / drops an
   item (drag works too), plain **right-click** uses a trinket or
@@ -677,3 +680,28 @@ Version: 1.4.36
   open. Shift compare/link/socket, Ctrl dress-up,
   right-click trinket/tabard use and plain pickup/drag
   are unchanged; Alt+Shift/Ctrl still do nothing.
+
+- 1.4.37: weapon list stays armed regardless of bag
+  changes (Alan photo: "That weapon is not armed in this
+  list (bags changed since combat started...)"). The
+  preset only ran while the sheet was shown out of
+  combat, so bag/equipment changes with the sheet closed
+  left stale rows, and one swap in combat re-sorted the
+  list away from its preset rows. Now the preset runs
+  out of combat whether the sheet is open or closed
+  (debounced while closed; the sheet is shown at alpha 0
+  in the same execution when hidden, so nothing flickers
+  and looting does not re-preset on every bag update),
+  every weapon in the bags (top 20 per slot) or equipped
+  at preset time is pooled as a preset name macro that a
+  row click selects when its exact preset row no longer
+  matches, and a weapon list opened in combat aligns the
+  plain menu onto the preset row buttons if the sheet
+  moved or the menu clamp changed. The swapped-out
+  weapon can be clicked back in from the list. Only a
+  weapon first looted during combat cannot be armed
+  until combat ends -- no secure button may be created
+  for it in combat -- and the chat message now says to
+  right-click it in the bags instead of looping back to
+  the list. `/charforever debug` also shows the pooled
+  weapon count per slot.
