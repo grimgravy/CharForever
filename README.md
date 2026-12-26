@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.25
+Version: 1.4.26
 
 ## Install
 
@@ -46,7 +46,8 @@ Version: 1.4.25
   of the left column, left side of the right column, above the
   weapons) open a dark/gold list of equippable bag items for
   that slot, icon + quality-colored name, scrollable; click an
-  item to equip it (Alt+click a list item equips it too).
+  item to equip it; weapon list items are **Alt+left-click**
+  only.
   Works on empty slots too. Click elsewhere
   or press Esc to close. In combat only weapon swaps are allowed.
   **Alt+click** an equipped or empty slot equips the best
@@ -55,7 +56,8 @@ Version: 1.4.25
   holding **Alt** while hovering a slot shows the alternative
   items for that slot from your bags visually as clickable
   icons beside the slot (quality borders, best first; hover an
-  icon for its tooltip and stat change, click it to equip/swap; the click equips directly into that slot),
+  icon for its tooltip and stat change, click it to equip/swap
+  — weapons are **Alt+left-click** only; the click equips directly into that slot),
   highlights
   all the swap arrows, plus a prominent **bag icon** between
   the slot and the tooltip (always on Alt-hover of an equipped
@@ -81,14 +83,16 @@ Version: 1.4.25
   item to your bags, Alt-hovering it and clicking the bag
   icon beside the tooltip, or swap it with the slot arrows /
   Alt+click (equips the best bag alternative). Drag items on/off slots, Shift-click to link,
-  Ctrl-click for the dressing room. In combat, **Alt+click a
+  Ctrl-click for the dressing room. Weapon swaps are **Alt+left-click** only (slot, flyout
+  and swap list; plain/right clicks never swap a weapon).
+  In combat, **Alt+left-click a
   weapon slot** (main hand, off hand or ranged) swaps in the
   best bag alternative through a secure `/equipslot` button
   preset before combat (pressing Alt brings it up even if the
-  sheet was opened during combat; Alt+click again toggles
+  sheet was opened during combat; Alt+left-click again toggles
   back). A flyout or swap list opened before combat also
   swaps its clicked weapon in combat; one first opened during
-  combat cannot preset its secure buttons, so use Alt+click
+  combat cannot preset its secure buttons, so use Alt+left-click
   on the weapon slot there. Weapon swaps trigger the global
   cooldown and cannot run during it or while the item is
   locked — click again a moment later. Dragging, unequipping
@@ -509,3 +513,10 @@ the list (Alt+click a list item equips it).
   path; locked/global-cooldown refusals are reported so
   you can click again. `/charforever debug` shows the
   weapon overlays, their macro and lock state.
+
+- 1.4.26: weapon swaps are Alt+left-click only on every
+  surface — weapon slot, Alt flyout icons and swap-arrow
+  list rows (secure flyout/list overlays now arm only
+  `alt-type1` for weapons; plain/right clicks and
+  Alt+Shift/Ctrl never swap a weapon and explain in chat).
+  Armor flyout/list clicks are unchanged.

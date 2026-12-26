@@ -1,10 +1,10 @@
--- CharForever 1.4.25
+-- CharForever 1.4.26
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.25"
+local VERSION = "1.4.26"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -291,6 +291,15 @@ function F.IsWeaponSlot(slot)
     return slot and slot >= 16 and slot <= 18
 end
 
+-- Weapon swaps are Alt+left-click only, on every surface:
+-- the weapon slot itself, the Alt flyout icons and the
+-- swap-arrow list rows. Exact Alt+left: Alt+Shift/Ctrl
+-- and plain/right clicks never swap a weapon.
+function F.IsAltLeftClick(mouseButton)
+    return mouseButton == "LeftButton" and IsAltKeyDown() and
+        not IsShiftKeyDown() and not IsControlKeyDown()
+end
+
 -- Secure weapon-swap overlays --------------------------------
 -- PickupInventoryItem is only partially protected: calling
 -- it from addon (tainted) code to equip a weapon in combat
@@ -365,7 +374,7 @@ function F.ScheduleWeaponSwapCheck(slot, beforeLink, expectedLink)
                     if nowLink == check.beforeLink then
                         F.Print("Weapon did not swap: wait " ..
                             "for the global cooldown / item " ..
-                            "lock, then Alt+click again.")
+                            "lock, then Alt+left-click again.")
                     end
                     F.RefreshEquipment()
                     if F.RefreshModel then F.RefreshModel() end
@@ -493,7 +502,9 @@ function F.SyncSecureEquipOverlay(overlay, plain, slot, bag,
     overlay:SetFrameLevel(level or 1010)
     if bag and bagSlot and slot then
         local macro = F.SecureEquipMacro(slot, bag, bagSlot)
-        if altOnly then
+        if altOnly or F.IsWeaponSlot(slot) then
+            -- Weapon flyout/list overlays too: Alt+left only,
+            -- plain left (type1) stays noop.
             overlay:SetAttribute("alt-type1", "macro")
             overlay:SetAttribute("alt-macrotext1", macro)
             overlay:SetAttribute("type1", noop)
@@ -739,7 +750,7 @@ function F.EquipClick(button, mouseButton)
     end
     if InCombatLockdown() then
         if F.IsWeaponSlot(slot) then
-            F.Print("In combat, Alt+click the weapon slot " ..
+            F.Print("In combat, Alt+left-click the weapon slot " ..
                 "to swap weapons.")
         else
             F.Print("You cannot change armor in combat. " ..
@@ -833,6 +844,11 @@ end
 
 function F.EquipBagItem(bag, bagSlot, slot, link)
     if not slot then return false end
+    if F.IsWeaponSlot(slot) and
+        not F.IsAltLeftClick("LeftButton") then
+        F.Print("Hold Alt and left-click to swap weapons.")
+        return false
+    end
     if InCombatLockdown() and not F.IsWeaponSlot(slot) then
         F.Print("You cannot change armor in combat. Weapons only.")
         return false
@@ -847,7 +863,7 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
         -- weapon slot, or a flyout/list synced before
         -- combat) run /equipslot instead; reaching here
         -- means that overlay was not armed, so say how.
-        F.Print("In combat, Alt+click the weapon slot to " ..
+        F.Print("In combat, Alt+left-click the weapon slot to " ..
             "swap. A specific flyout/list weapon must be " ..
             "opened before combat starts.")
         F.CloseSwapMenu()
@@ -897,9 +913,15 @@ function F.GetSwapRow(index)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    row:SetScript("OnClick", function(self)
-        -- Click or Alt+click a bag alternative to equip it
-        -- into the slot this list was opened for.
+    row:RegisterForClicks("AnyUp")
+    row:SetScript("OnClick", function(self, mouseButton)
+        -- Armor: click equips. Weapons: Alt+left-click only
+        -- (EquipBagItem enforces it and explains).
+        if F.IsWeaponSlot(swapSlot) and
+            not F.IsAltLeftClick(mouseButton) then
+            F.Print("Hold Alt and left-click to swap weapons.")
+            return
+        end
         F.EquipBagItem(self.bag, self.bagSlot, swapSlot, self.link)
     end)
     -- Secure overlay preset when the list is opened out
@@ -916,13 +938,19 @@ function F.GetSwapRow(index)
     end)
     overlay:SetScript("PreClick", function(self, mouseButton)
         if mouseButton == "LeftButton" and
-            not IsShiftKeyDown() and not IsControlKeyDown() then
+            not IsShiftKeyDown() and not IsControlKeyDown() and
+            (not F.IsWeaponSlot(self.targetSlot) or
+                F.IsAltLeftClick(mouseButton)) then
             F.SecureEquipPreClick(self)
+        elseif F.IsWeaponSlot(self.targetSlot) then
+            F.Print("Hold Alt and left-click to swap weapons.")
         end
     end)
     overlay:SetScript("PostClick", function(self, mouseButton)
         if mouseButton == "LeftButton" and
-            not IsShiftKeyDown() and not IsControlKeyDown() then
+            not IsShiftKeyDown() and not IsControlKeyDown() and
+            (not F.IsWeaponSlot(self.targetSlot) or
+                F.IsAltLeftClick(mouseButton)) then
             F.SecureEquipPostClick(self)
             F.CloseSwapMenu()
             F.HideAltBagButton(true)
@@ -1388,7 +1416,7 @@ function F.PlaceEquippedInBags(slot)
     if InCombatLockdown() then
         -- Tainted PickupInventoryItem in combat can lock
         -- the weapon instead of unequipping it.
-        F.Print("In combat, Alt+click the weapon slot " ..
+        F.Print("In combat, Alt+left-click the weapon slot " ..
             "to swap weapons.")
         return
     end
@@ -1662,7 +1690,9 @@ function F.GetAltFlyoutButton(index)
         if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetBagItem(self.bag, self.bagSlot)
-        GameTooltip:AddLine("Click to equip / swap", 0.2, 1, 0.2)
+        GameTooltip:AddLine(F.IsWeaponSlot(self.targetSlot) and
+            "Alt+left-click to swap weapon" or
+            "Click to equip / swap", 0.2, 1, 0.2)
         if altFlyoutOwner then
             local equippedLink = GetInventoryItemLink("player",
                 altFlyoutOwner.slot)
@@ -1691,6 +1721,12 @@ function F.GetAltFlyoutButton(index)
         self.lastFlyoutClick = now
         local slot = self.targetSlot or
             (altFlyoutOwner and altFlyoutOwner.slot)
+        if F.IsWeaponSlot(slot) and
+            not F.IsAltLeftClick(mouseButton or "LeftButton") then
+            self.lastFlyoutClick = nil
+            F.Print("Hold Alt and left-click to swap weapons.")
+            return
+        end
         if slot and self.bag and self.bagSlot then
             F.EquipBagItem(self.bag, self.bagSlot, slot, self.link)
             F.HideAltBagButton(true)
@@ -1710,13 +1746,19 @@ function F.GetAltFlyoutButton(index)
     overlay:SetScript("OnLeave", F.ScheduleAltBagHide)
     overlay:SetScript("PreClick", function(self, mouseButton)
         if mouseButton == "LeftButton" and
-            not IsShiftKeyDown() and not IsControlKeyDown() then
+            not IsShiftKeyDown() and not IsControlKeyDown() and
+            (not F.IsWeaponSlot(self.targetSlot) or
+                F.IsAltLeftClick(mouseButton)) then
             F.SecureEquipPreClick(self)
+        elseif F.IsWeaponSlot(self.targetSlot) then
+            F.Print("Hold Alt and left-click to swap weapons.")
         end
     end)
     overlay:SetScript("PostClick", function(self, mouseButton)
         if mouseButton == "LeftButton" and
-            not IsShiftKeyDown() and not IsControlKeyDown() then
+            not IsShiftKeyDown() and not IsControlKeyDown() and
+            (not F.IsWeaponSlot(self.targetSlot) or
+                F.IsAltLeftClick(mouseButton)) then
             F.SecureEquipPostClick(self)
             F.HideAltBagButton(true)
         end
@@ -1755,7 +1797,9 @@ function F.ShowAltFlyout(owner)
             flyout.more:Hide()
         end
     end
-    flyout.title:SetText("Click to swap (" .. #items .. ")")
+    flyout.title:SetText((F.IsWeaponSlot(owner.slot) and
+        "Alt+left-click to swap (" or "Click to swap (") ..
+        #items .. ")")
     for index = 1, shown do
         local item = items[index]
         local button = F.GetAltFlyoutButton(index)
@@ -1893,6 +1937,8 @@ function F.CreateEquipButton(parent, slot, x, y)
         -- (highest item level, then quality). The swap
         -- arrows still open the full list to pick manually.
         if mouseButton == "LeftButton" and IsAltKeyDown() and
+            (not F.IsWeaponSlot(self.slot) or
+                F.IsAltLeftClick(mouseButton)) and
             not CursorHasItem() then
             local link, bag, bagSlot = F.BestBagItemForSlot(self.slot)
             if link and bag and bagSlot then
@@ -1909,7 +1955,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         if IsAltKeyDown() then return end
         if InCombatLockdown() then
             if F.IsWeaponSlot(self.slot) then
-                F.Print("In combat, Alt+click the weapon " ..
+                F.Print("In combat, Alt+left-click the weapon " ..
                     "slot to swap weapons.")
             else
                 F.Print("You cannot change armor in combat. " ..
@@ -1922,7 +1968,7 @@ function F.CreateEquipButton(parent, slot, x, y)
     local function EquipReceiveDrag(self)
         if InCombatLockdown() then
             if F.IsWeaponSlot(self.slot) then
-                F.Print("In combat, Alt+click the weapon " ..
+                F.Print("In combat, Alt+left-click the weapon " ..
                     "slot to swap weapons.")
             else
                 F.Print("You cannot change armor in combat. " ..
@@ -1980,7 +2026,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         if equipped then
             GameTooltip:SetInventoryItem("player", self.slot)
             GameTooltip:AddLine(
-                "Hold Alt: click a bag item beside the slot to swap; Alt+click equips best (only Shift compares)", 0.5, 0.5, 0.5)
+                "Hold Alt: Alt+left-click a bag item beside the slot to swap; Alt+left-click slot equips best (only Shift compares)", 0.5, 0.5, 0.5)
             if showBag then
                 GameTooltip:AddLine(
                     "Click the bag icon to place in bags",
@@ -2144,8 +2190,7 @@ function F.CreateEquipButton(parent, slot, x, y)
             "CharForeverWeaponSlot" .. slot, button, true)
         overlay.slot = slot
         overlay:SetScript("PreClick", function(self, mouseButton)
-            if mouseButton == "LeftButton" and IsAltKeyDown() and
-                not IsShiftKeyDown() and not IsControlKeyDown() then
+            if F.IsAltLeftClick(mouseButton) then
                 if not self.expectedLink then
                     F.Print("No items in your bags for this slot.")
                 else
@@ -2156,8 +2201,7 @@ function F.CreateEquipButton(parent, slot, x, y)
             end
         end)
         overlay:SetScript("PostClick", function(self, mouseButton)
-            if mouseButton == "LeftButton" and IsAltKeyDown() and
-                not IsShiftKeyDown() and not IsControlKeyDown() and
+            if F.IsAltLeftClick(mouseButton) and
                 self.expectedLink then
                 F.SecureEquipPostClick(self)
                 F.HideAltBagButton(true)
