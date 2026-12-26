@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.44
+Version: 1.4.45
 
 ## Install
 
@@ -813,3 +813,31 @@ Version: 1.4.44
   equipment change), and a closed sheet does no model
   work -- it reloads when opened. Display refresh
   only; nothing is automated.
+
+- 1.4.45: full freeze audit -- every event, OnUpdate
+  timer, refresh loop, secure state driver, tooltip,
+  3D model, Pets & Mounts and the Alt flyout.
+  Coalesce/cache/guard-hidden only, no behavior change
+  (stock click matrix, Alt flyout, in-combat weapon
+  swap and the 1.4.44 Metamorphosis fix untouched,
+  nothing automated). Hidden or covered panels no
+  longer refresh: stats rebuild only on the Character
+  tab, equipment only while the paperdoll shows, side
+  panels (Reputation/Currency/Sets/Titles/Skills/Pets)
+  only when their own events fire or the tab opens,
+  and the model/portraits only while visible. Bag
+  scans are cached by a bag-version counter (weapon
+  preset signature, flyout item lists, item info),
+  and bag-change bursts with the sheet closed debounce
+  into one weapon sync. The Pets preview only reloads
+  its 3D creature when the selection changes, pet
+  search keystrokes coalesce into one grid rebuild,
+  and hovering the Pets/Mounts toggles no longer
+  rebuilds the grid. Model drag / hold-button OnUpdate
+  scripts exist only while dragging/holding, the
+  Alt-flyout watcher hides with the sheet, the refresh
+  scheduler reuses one timer and merges overlapping
+  refreshes, stat rows keep a single script set with
+  cached font fitting, the set-icon picker filter is
+  cached, and secure enter/state snippets loop only
+  their own slot's rows.

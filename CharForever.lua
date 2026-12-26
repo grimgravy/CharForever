@@ -1,10 +1,36 @@
--- CharForever 1.4.44
+-- CharForever 1.4.45
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.44"
+local VERSION = "1.4.45"
+-- 1.4.45: full freeze audit (all events, OnUpdate timers,
+-- refresh loops, secure state drivers, tooltips, 3D
+-- models, Pets & Mounts, Alt flyout). Coalesce/cache/
+-- guard-hidden only, no behavior change: stock click
+-- matrix, Alt flyout, in-combat weapon swap and the
+-- 1.4.44 Metamorphosis fix are untouched, and nothing
+-- is automated. Highlights: hidden/covered panels do
+-- no refresh work (stats only on the Character tab,
+-- equipment only while the paperdoll shows, side
+-- panels only when their own events fire or the tab
+-- opens, model/portraits only while visible); bag
+-- scans are cached by a bag-version counter bumped on
+-- BAG_UPDATE / PLAYER_EQUIPMENT_CHANGED (weapon preset
+-- signature, flyout item lists, GetItemInfo results),
+-- and hidden-sheet BAG_UPDATE bursts debounce into one
+-- weapon sync; the Pets preview only SetCreature when
+-- the selected creature changes, pet search refreshes
+-- coalesce, and toggle hover no longer rebuilds the
+-- grid; model/button OnUpdate scripts exist only while
+-- dragging/holding, the Alt-flyout watcher hides with
+-- the sheet, the refresh scheduler reuses one OnUpdate
+-- closure and merges equipment+all into one pass; stat
+-- rows keep one script set, font fitting and stat tips
+-- are cached, picker category filtering is cached, and
+-- secure enter/state snippets loop only their own
+-- slot's rows.
 -- 1.4.44 (Alan: keep the Metamorphosis fix, "sem
 -- remover a metamorfose"): the 1.4.43 form-refresh
 -- fix ships as 1.4.44. Metamorphosis is not a
@@ -176,6 +202,42 @@ end
 function F.Call(fn, ...)
     if fn then return fn(...) end
     return nil
+end
+
+-- 1.4.45: cached GetItemInfo fields (name, quality,
+-- itemLevel, equipLoc, texture) keyed by link. Bag scans
+-- (flyout lists, best-weapon preset, Shift compare,
+-- GearScore fallback) re-asked the client for every bag
+-- item on every open/hover/refresh; item data for a link
+-- does not change during a session. Bounded: the cache
+-- resets past 600 links instead of growing forever.
+function F.ItemInfo(link)
+    if not link then return nil end
+    local cache = F.itemInfoCache
+    if not cache then
+        cache = {}
+        F.itemInfoCache = cache
+        F.itemInfoCacheCount = 0
+    end
+    local entry = cache[link]
+    if entry then
+        return entry[1], entry[2], entry[3], entry[4],
+            entry[5]
+    end
+    local name, _, quality, itemLevel, _, _, _, _,
+        equipLoc, texture = GetItemInfo(link)
+    if not name then
+        return nil, quality, itemLevel, equipLoc, texture
+    end
+    if F.itemInfoCacheCount >= 600 then
+        cache = {}
+        F.itemInfoCache = cache
+        F.itemInfoCacheCount = 0
+    end
+    cache[link] = { name, quality, itemLevel, equipLoc,
+        texture }
+    F.itemInfoCacheCount = F.itemInfoCacheCount + 1
+    return name, quality, itemLevel, equipLoc, texture
 end
 
 function F.ApplyWindowSkin(window)
@@ -701,30 +763,34 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
             -- a wrong slot's row hides it via its own
             -- _onenter). No new drivers: rows keep none.
             local weaponSlot = plain and plain.slot or 0
+            -- 1.4.45: loop only this slot's 10 rows (and
+            -- the other two slots' for hiding), not all
+            -- 30 with a slot test each: these snippets run
+            -- on every modifier press (cfmod driver, three
+            -- weapon overlays) and slot hover.
             local showOwnRows = [[
-                for s = 16, 18 do
-                    for i = 1, 10 do
-                        local row = self:GetFrameRef(
-                            "w" .. s .. "r" .. i)
-                        if row and s == ]] .. weaponSlot ..
-                            [[ and not row:IsShown() then
-                            row:Show()
-                        end
+                for i = 1, 10 do
+                    local row = self:GetFrameRef(
+                        "w]] .. weaponSlot .. [[r" .. i)
+                    if row and not row:IsShown() then
+                        row:Show()
                     end
                 end
             ]]
-            local hideOtherRows = [[
-                for s = 16, 18 do
-                    for i = 1, 10 do
-                        local row = self:GetFrameRef(
-                            "w" .. s .. "r" .. i)
-                        if row and s ~= ]] .. weaponSlot ..
-                            [[ and row:IsShown() then
-                            row:Hide()
-                        end
+            local hideOtherRows = ""
+            for s = 16, 18 do
+                if s ~= weaponSlot then
+                    hideOtherRows = hideOtherRows .. [[
+                for i = 1, 10 do
+                    local row = self:GetFrameRef(
+                        "w]] .. s .. [[r" .. i)
+                    if row and row:IsShown() then
+                        row:Hide()
                     end
                 end
             ]]
+                end
+            end
             overlay:SetAttribute("_onenter", [[
                 local sheet = self:GetFrameRef("sheet")
                 local doll = self:GetFrameRef("doll")
@@ -878,20 +944,29 @@ function F.WrapSecureEquipPreClick(overlay, rowSlot)
         ]])
     else
         local weaponSlot = overlay.slot or 0
-        overlay:WrapScript(overlay, "PreClick", [[
-            for s = 16, 18 do
-                for i = 1, 10 do
-                    local row = self:GetFrameRef(
-                        "w" .. s .. "r" .. i)
-                    if row and s == ]] .. weaponSlot ..
-                        [[ and not row:IsShown() then
-                        row:Show()
-                    elseif row and s ~= ]] .. weaponSlot ..
-                        [[ and row:IsShown() then
-                        row:Hide()
-                    end
+        local rowShowHide = [[
+            for i = 1, 10 do
+                local row = self:GetFrameRef(
+                    "w]] .. weaponSlot .. [[r" .. i)
+                if row and not row:IsShown() then
+                    row:Show()
                 end
             end
+        ]]
+        for s = 16, 18 do
+            if s ~= weaponSlot then
+                rowShowHide = rowShowHide .. [[
+            for i = 1, 10 do
+                local row = self:GetFrameRef(
+                    "w]] .. s .. [[r" .. i)
+                if row and row:IsShown() then
+                    row:Hide()
+                end
+            end
+        ]]
+            end
+        end
+        overlay:WrapScript(overlay, "PreClick", rowShowHide .. [[
             local sheet = self:GetFrameRef("sheet")
             local doll = self:GetFrameRef("doll")
             if button == "LeftButton" and sheet and
@@ -1033,29 +1108,76 @@ end
 -- and skipped when nothing relevant changed, and the best
 -- weapon per slot is found in ONE bag scan, not three.
 function F.WeaponPresetSignature()
-    local parts = {}
-    for slot = 16, 18 do
-        parts[#parts + 1] =
-            GetInventoryItemLink("player", slot) or "-"
-    end
-    for bag = 0, 4 do
-        for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
+    -- 1.4.45: the bag/equipment part is cached by bag
+    -- version (bumped on BAG_UPDATE /
+    -- PLAYER_EQUIPMENT_CHANGED in the event handler).
+    -- This runs on every equipment-slot hover and every
+    -- SyncSecureUseButtons; rescanning ~100 bag links and
+    -- concatenating them each time was pure waste when
+    -- the bags had not changed. Geometry stays fresh.
+    local version = F.bagVersion or 0
+    local bagPart = F.weaponSigBagPart
+    if F.weaponSigBagVersion ~= version or not bagPart then
+        local parts = {}
+        for slot = 16, 18 do
             parts[#parts + 1] =
-                GetContainerItemLink(bag, bagSlot) or "-"
+                GetInventoryItemLink("player", slot) or "-"
         end
+        for bag = 0, 4 do
+            for bagSlot = 1,
+                (GetContainerNumSlots(bag) or 0) do
+                parts[#parts + 1] =
+                    GetContainerItemLink(bag, bagSlot) or "-"
+            end
+        end
+        bagPart = table.concat(parts, "\031")
+        F.weaponSigBagPart = bagPart
+        F.weaponSigBagVersion = version
     end
     if frame then
-        parts[#parts + 1] = tostring(math.floor(
-            (frame:GetLeft() or 0) * 10))
-        parts[#parts + 1] = tostring(math.floor(
-            (frame:GetTop() or 0) * 10))
-        parts[#parts + 1] = tostring(frame:GetScale() or 1)
-        parts[#parts + 1] = tostring(frame:GetWidth() or 0)
+        return bagPart .. "\031" ..
+            tostring(math.floor((frame:GetLeft() or 0) * 10)) ..
+            "\031" ..
+            tostring(math.floor((frame:GetTop() or 0) * 10)) ..
+            "\031" .. tostring(frame:GetScale() or 1) ..
+            "\031" .. tostring(frame:GetWidth() or 0)
     end
-    return table.concat(parts, "\031")
+    return bagPart
+end
+
+-- 1.4.45: BAG_UPDATE bursts while the sheet is closed
+-- (looting, selling, crafting) debounce into one weapon
+-- sync after a short quiet period instead of a signature
+-- scan + preset scheduling per event. The preset still
+-- lands well before combat in practice, and
+-- PLAYER_REGEN_ENABLED / opening the sheet sync at once.
+function F.ScheduleWeaponSync()
+    if InCombatLockdown() then return end
+    if not F.weaponSyncTimer then
+        local timer = CreateFrame("Frame", nil, UIParent)
+        timer:SetWidth(1)
+        timer:SetHeight(1)
+        timer:SetAlpha(0)
+        timer:EnableMouse(false)
+        timer:SetScript("OnUpdate", function(self)
+            if not F.weaponSyncAt then
+                self:Hide()
+                return
+            end
+            if GetTime() < F.weaponSyncAt then return end
+            F.weaponSyncAt = nil
+            self:Hide()
+            F.SyncSecureWeaponButtons()
+        end)
+        timer:Hide()
+        F.weaponSyncTimer = timer
+    end
+    F.weaponSyncAt = GetTime() + 0.15
+    F.weaponSyncTimer:Show()
 end
 
 function F.SyncSecureWeaponButtons()
+    F.weaponSyncAt = nil
     if InCombatLockdown() then return end
     local dollCovered = (currentTab == "reputation" or
         currentTab == "skills" or
@@ -1263,6 +1385,11 @@ function F.RefreshEquipButton(button)
 end
 
 function F.RefreshEquipment()
+    -- 1.4.45: no work while the sheet is closed or the
+    -- paperdoll is covered by a full-width tab; opening /
+    -- switching back refreshes through RefreshAll.
+    if not frame or not frame:IsShown() then return end
+    if dollFrame and not dollFrame:IsShown() then return end
     for _, button in pairs(equipButtons) do
         F.RefreshEquipButton(button)
     end
@@ -1811,7 +1938,10 @@ function F.CreateSwapMenu()
                 F.AltFlyoutTick(elapsed)
             end
         end)
-        watcher:Show()
+        -- 1.4.45: hidden while the sheet is closed (frame
+        -- OnShow/OnHide toggle it); an always-shown
+        -- OnUpdate frame ran every frame forever.
+        watcher:Hide()
         F.altFlyoutWatcher = watcher
     end
     -- Dedicated armed overlays for the 10 visible rows of
@@ -2084,7 +2214,7 @@ function F.PresetWeaponSwapOverlays()
             local function PoolItem(link)
                 if not link then return end
                 local id = string.match(link, "item:(%d+)")
-                local name = GetItemInfo(link)
+                local name = F.ItemInfo(link)
                 if id and name and not pool[id] then
                     pool[id] = true
                 end
@@ -2113,7 +2243,7 @@ function F.PresetWeaponSwapOverlays()
                     end
                 end
                 for id in pairs(pool) do
-                    local name = GetItemInfo(
+                    local name = F.ItemInfo(
                         "item:" .. id)
                     if name then
                         slotOverlay:SetAttribute("cfn" .. id,
@@ -2478,49 +2608,75 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
     -- macro click (list slot, unscrolled, row item).
     swapMenu:SetAttribute("cfslot", slot)
     swapMenu:SetAttribute("cfscroll", "0")
-    local items = {}
-    for bag = 0, 4 do
-        for bagSlot = 1, GetContainerNumSlots(bag) do
-            local link = GetContainerItemLink(bag, bagSlot)
-            if link then
-                local name, _, quality, itemLevel, _, _, _, _, equipLoc,
-                    texture = GetItemInfo(link)
-                local slots = equipLoc and EQUIP_LOC_SLOTS[equipLoc]
-                if name and slots then
-                    for _, candidate in ipairs(slots) do
-                        if candidate == slot then
-                            local _, count =
-                                GetContainerItemInfo(bag, bagSlot)
-                            table.insert(items, {
-                                bag = bag, bagSlot = bagSlot, link = link,
-                                count = count or 1,
-                                name = name, quality = quality or 1,
-                                itemLevel = itemLevel or 0,
-                                texture = texture,
-                            })
-                            break
+    -- 1.4.45: per-slot item lists cached by bag version.
+    -- Alt-hover switching slots, the preset's three list
+    -- opens and reopening the same flyout each rescanned
+    -- every bag with GetItemInfo + a sort; bags only
+    -- change on BAG_UPDATE / equipment change, which bump
+    -- the version and drop the cache.
+    local version = F.bagVersion or 0
+    if F.swapCacheVersion ~= version then
+        F.swapCache = {}
+        F.swapCacheVersion = version
+    end
+    local items = F.swapCache[slot]
+    if not items then
+        items = {}
+        for bag = 0, 4 do
+            for bagSlot = 1, GetContainerNumSlots(bag) do
+                local link = GetContainerItemLink(bag, bagSlot)
+                if link then
+                    local name, quality, itemLevel, equipLoc,
+                        texture = F.ItemInfo(link)
+                    local slots = equipLoc and
+                        EQUIP_LOC_SLOTS[equipLoc]
+                    if name and slots then
+                        for _, candidate in ipairs(slots) do
+                            if candidate == slot then
+                                local _, count =
+                                    GetContainerItemInfo(bag,
+                                        bagSlot)
+                                table.insert(items, {
+                                    bag = bag,
+                                    bagSlot = bagSlot,
+                                    link = link,
+                                    count = count or 1,
+                                    name = name,
+                                    quality = quality or 1,
+                                    itemLevel = itemLevel or 0,
+                                    texture = texture,
+                                })
+                                break
+                            end
                         end
                     end
                 end
             end
         end
+        table.sort(items, function(a, b)
+            if a.quality ~= b.quality then
+                return a.quality > b.quality
+            end
+            if a.itemLevel ~= b.itemLevel then
+                return a.itemLevel > b.itemLevel
+            end
+            return a.name < b.name
+        end)
+        F.swapCache[slot] = items
     end
-    table.sort(items, function(a, b)
-        if a.quality ~= b.quality then return a.quality > b.quality end
-        if a.itemLevel ~= b.itemLevel then
-            return a.itemLevel > b.itemLevel
-        end
-        return a.name < b.name
-    end)
 
     -- 1.4.34: in combat a weapon flyout shows only the
     -- 10 preset items and does not page, so every
     -- visible cell is the cell its secure overlay was
-    -- preset for.
+    -- preset for. Trim a copy: the cached list is shared.
     local combatWeaponList = InCombatLockdown() and
         F.IsWeaponSlot(slot)
-    if combatWeaponList then
-        while #items > 10 do table.remove(items) end
+    if combatWeaponList and #items > 10 then
+        local trimmed = {}
+        for index = 1, 10 do
+            trimmed[index] = items[index]
+        end
+        items = trimmed
     end
     F.swapItems = items
     -- Stock flyout cells: Place In Bags first (only
@@ -2733,7 +2889,11 @@ end
 -- Holding Shift (compare) over an equipped item lights
 -- up every swap arrow, so the swap affordance is obvious.
 function F.SetSwapArrowsHighlighted(highlighted)
-    shiftArrowsHighlighted = highlighted and true or false
+    highlighted = highlighted and true or false
+    -- 1.4.45: modifier events and slot hovers re-styled
+    -- all 20 arrows even when nothing changed.
+    if highlighted == shiftArrowsHighlighted then return end
+    shiftArrowsHighlighted = highlighted
     for _, arrow in pairs(swapArrows) do
         F.StyleSwapArrow(arrow,
             shiftArrowsHighlighted or arrow == hoveredSwapArrow)
@@ -2890,8 +3050,8 @@ function F.BestBagItemForSlot(slot)
         for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
             local link = GetContainerItemLink(bag, bagSlot)
             if link and link ~= equippedLink then
-                local _, _, quality, itemLevel, _, _, _, _, equipLoc =
-                    GetItemInfo(link)
+                local _, quality, itemLevel, equipLoc =
+                    F.ItemInfo(link)
                 local slots = equipLoc and COMPARE_EQUIP_SLOTS[equipLoc]
                 if slots then
                     for _, invSlot in ipairs(slots) do
@@ -2929,8 +3089,8 @@ function F.BestBagWeapons()
         for bagSlot = 1, (GetContainerNumSlots(bag) or 0) do
             local link = GetContainerItemLink(bag, bagSlot)
             if link then
-                local _, _, quality, itemLevel, _, _, _, _,
-                    equipLoc = GetItemInfo(link)
+                local _, quality, itemLevel, equipLoc =
+                    F.ItemInfo(link)
                 local slots = equipLoc and
                     COMPARE_EQUIP_SLOTS[equipLoc]
                 if slots then
@@ -3356,7 +3516,7 @@ function F.AverageItemLevel()
         if slot ~= 4 then
             local link = GetInventoryItemLink("player", slot)
             if link then
-                local _, _, _, itemLevel = GetItemInfo(link)
+                local _, _, itemLevel = F.ItemInfo(link)
                 if itemLevel then
                     total = total + itemLevel
                     count = count + 1
@@ -3451,8 +3611,8 @@ function F.ComputeGearScore()
                 if slot ~= 4 then
                     local link = GetInventoryItemLink("player", slot)
                     if link then
-                        local _, _, quality, itemLevel, _, _, _, _,
-                            equipLoc = GetItemInfo(link)
+                        local _, quality, itemLevel, equipLoc =
+                            F.ItemInfo(link)
                         local itemScore = TryCall(fn, link) or
                             TryCall(fn, link, itemLevel, quality,
                                 equipLoc)
@@ -3483,8 +3643,8 @@ function F.ComputeGearScore()
         local link = slotMod and
             GetInventoryItemLink("player", slot)
         if link then
-            local _, _, quality, itemLevel, _, _, _, _,
-                equipLoc = GetItemInfo(link)
+            local _, quality, itemLevel, equipLoc =
+                F.ItemInfo(link)
             if quality and itemLevel then
                 if equipLoc == "INVTYPE_2HWEAPON" then
                     slotMod = 2
@@ -3602,7 +3762,11 @@ function F.BuildStats()
         table.insert(sections, section)
         return section
     end
-    local STAT_TIPS = {
+    -- 1.4.45: static tips table built once, not per
+    -- stats refresh.
+    local STAT_TIPS = F.statTips
+    if not STAT_TIPS then
+        STAT_TIPS = {
         ["General|Health"] = "Your maximum health. When it reaches zero, you die.",
         ["General|Mana"] = "Your maximum mana, spent to cast spells. It regenerates over time.",
         ["General|Rage"] = "Your maximum rage, generated by dealing and taking damage and spent on abilities.",
@@ -3655,7 +3819,9 @@ function F.BuildStats()
         ["Resistances|Frost"] = "Reduces Frost damage taken.",
         ["Resistances|Shadow"] = "Reduces Shadow damage taken.",
         ["Resistances|Arcane"] = "Reduces Arcane damage taken.",
-    }
+        }
+        F.statTips = STAT_TIPS
+    end
     local function Row(section, label, value, tip, color, icon)
         table.insert(section.rows, {
             label = label, value = tostring(value), color = color,
@@ -4064,6 +4230,32 @@ function F.GetStatRow(index)
     row.value:SetWordWrap(false)
     row.arrow = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     row.arrow:SetPoint("RIGHT", -8, 0)
+    -- 1.4.45: one script set per row, dispatching on the
+    -- fields RefreshStats stamps (cfKind/cfSection/tip*).
+    -- Refresh used to allocate ~3 closures and SetScript
+    -- them for every row on every stat refresh.
+    row:SetScript("OnEnter", function(self)
+        if self.cfKind ~= "row" then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(self.tipLabel .. "  " ..
+            (self.tipValue or ""), 1, 0.82, 0.25)
+        if self.tipText then
+            GameTooltip:AddLine(self.tipText, 1, 1, 1, true)
+        end
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+    row:SetScript("OnClick", function(self)
+        if self.cfKind ~= "header" or not self.cfSection then
+            return
+        end
+        local db = F.GetDB()
+        db.collapsed[self.cfSection] =
+            not db.collapsed[self.cfSection]
+        RefreshStats()
+    end)
     statRows[index] = row
     return row
 end
@@ -4073,6 +4265,13 @@ end
 -- font first (rows are reused), then step the size down
 -- until the text fits its column.
 function F.FitStatText(fontString, template, maxWidth)
+    -- 1.4.45: same text/template/width already fitted on
+    -- this fontstring: skip SetFontObject + width probes
+    -- (every label/value, every stats refresh).
+    local key = template .. "|" .. maxWidth .. "|" ..
+        (fontString:GetText() or "")
+    if fontString.cfFitKey == key then return end
+    fontString.cfFitKey = key
     fontString:SetFontObject(template)
     local font, size, flags = fontString:GetFont()
     if not font or not size then return end
@@ -4084,6 +4283,15 @@ end
 
 RefreshStats = function()
     if not statsChild then return end
+    -- 1.4.45: stats only exist on the Character tab with
+    -- the side panel open; aura/stat bursts on other tabs
+    -- (or collapsed) rebuilt all rows unseen. Switching
+    -- back refreshes through SelectTab/RefreshAll.
+    if not frame or not frame:IsShown() or
+        currentTab ~= "character" or
+        not F.GetDB().sidePanelOpen then
+        return
+    end
     local sections = F.BuildStats()
     local db = F.GetDB()
     if db.collapsed["Base Stats"] == nil and
@@ -4110,12 +4318,8 @@ RefreshStats = function()
         local collapsed = db.collapsed[section.title]
         header.arrow:SetText(collapsed and "+" or "-")
         header.arrow:SetTextColor(1, 0.82, 0.25)
-        header:SetScript("OnEnter", nil)
-        header:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        header:SetScript("OnClick", function()
-            db.collapsed[section.title] = not db.collapsed[section.title]
-            RefreshStats()
-        end)
+        header.cfKind = "header"
+        header.cfSection = section.title
         header:Show()
         y = y - 26
         if not collapsed then
@@ -4149,22 +4353,11 @@ RefreshStats = function()
                     row.value:SetTextColor(1, 1, 1)
                 end
                 row.arrow:SetText("")
-                row:SetScript("OnClick", nil)
+                row.cfKind = "row"
+                row.cfSection = nil
                 row.tipLabel = data.label
                 row.tipValue = data.value
                 row.tipText = data.tip
-                row:SetScript("OnEnter", function(self)
-                    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-                    GameTooltip:SetText(self.tipLabel .. "  " ..
-                        (self.tipValue or ""), 1, 0.82, 0.25)
-                    if self.tipText then
-                        GameTooltip:AddLine(self.tipText, 1, 1, 1, true)
-                    end
-                    GameTooltip:Show()
-                end)
-                row:SetScript("OnLeave", function()
-                    GameTooltip:Hide()
-                end)
                 row:Show()
                 y = y - 21
             end
@@ -5995,7 +6188,7 @@ function F.EquipSelectedSet()
                     if not swapped and
                         F.ItemIDFromLink(current) ~=
                         F.ItemIDFromLink(link) then
-                        local name = GetItemInfo(link) or
+                        local name = F.ItemInfo(link) or
                             string.match(link, "%[(.-)%]") or link
                         table.insert(missing, name)
                     end
@@ -6121,10 +6314,20 @@ function F.RefreshHeader()
 end
 
 F.RefreshModel = function()
-    F.modelDirty = false
     if F.FormSignature then
         F.lastFormSignature = F.FormSignature()
     end
+    -- 1.4.45: no ClearModel/SetUnit while the sheet is
+    -- closed or the paperdoll is covered by a full-width
+    -- tab (form changes on the Pets/Reputation tab used
+    -- to reload the unseen model); SelectTab/OnShow
+    -- reload it when the doll is visible again.
+    if not frame or not frame:IsShown() or
+        (dollFrame and not dollFrame:IsShown()) then
+        F.modelDirty = true
+        return
+    end
+    F.modelDirty = false
     F.lastModelReload = GetTime()
     if model then
         model:ClearModel()
@@ -6135,10 +6338,19 @@ F.RefreshModel = function()
     end
 end
 
-function F.RefreshAll()
+function F.RefreshAll(forcePanel)
+    if not frame or not frame:IsShown() then return end
     F.RefreshHeader()
     F.RefreshEquipment()
     RefreshStats()
+    -- 1.4.45: the side panel only rebuilds when its own
+    -- events fired (F.panelDirty, set in the event
+    -- handler) or the tab was just opened (forcePanel
+    -- from SelectTab). Aura/stat bursts on the
+    -- Reputation/Skills/Pets tab used to rescan factions,
+    -- skill lines or companions every 0.15s for nothing.
+    if not forcePanel and not F.panelDirty then return end
+    F.panelDirty = nil
     if currentTab == "reputation" then F.RefreshReputation() end
     if currentTab == "currency" then F.RefreshCurrency() end
     if currentTab == "sets" and F.RefreshSets then F.RefreshSets() end
@@ -6216,7 +6428,7 @@ function F.SelectTab(tab, keepSidePanel)
         F.RefreshModel()
         F.RefreshPortraits()
     end
-    F.RefreshAll()
+    F.RefreshAll(true)
     F.SyncSecureUseButtons()
 end
 
@@ -6388,7 +6600,7 @@ function F.GetSetIconButton(index)
                 for slot = 1, 19 do
                     local itemID = ids[slot]
                     if itemID and itemID > 0 then
-                        local name = GetItemInfo(itemID) or
+                        local name = F.ItemInfo(itemID) or
                             ("Item #" .. itemID)
                         GameTooltip:AddDoubleLine(
                             SLOT_NAMES[slot] or slot, name,
@@ -6407,7 +6619,7 @@ function F.GetSetIconButton(index)
             for slot = 1, 19 do
                 local link = set.items and set.items[slot]
                 if link then
-                    local name = GetItemInfo(link) or
+                    local name = F.ItemInfo(link) or
                         string.match(link, "%[(.-)%]") or link
                     GameTooltip:AddDoubleLine(
                         SLOT_NAMES[slot] or slot, name,
@@ -6784,6 +6996,13 @@ function F.BuildSetIconList()
 end
 
 function F.PickerFilteredIcons()
+    -- 1.4.45: category filter cached; grid refresh runs
+    -- on hover-leave/scroll/click and re-filtered up to
+    -- ~2000 icons each time.
+    if F.pickerFilteredCache and
+        F.pickerFilteredCategory == pickerCategory then
+        return F.pickerFilteredCache
+    end
     local filtered = {}
     for _, entry in ipairs(F.BuildSetIconList()) do
         local base = entry.base or ""
@@ -6799,6 +7018,8 @@ function F.PickerFilteredIcons()
                 string.sub(base, 1, 8) ~= "ability_")
         if show then table.insert(filtered, entry) end
     end
+    F.pickerFilteredCache = filtered
+    F.pickerFilteredCategory = pickerCategory
     return filtered
 end
 
@@ -8338,6 +8559,7 @@ function F.UpdatePetPreview(entry, kind)
         "Interface\\Icons\\Ability_Mount_RidingHorse" or
         "Interface\\Icons\\INV_Box_PetCarrier_01"
     if not entry then
+        F.petPreviewModelKey = nil
         preview.icon:SetTexture(fallback)
         preview.icon:Show()
         if preview.model then preview.model:Hide() end
@@ -8356,20 +8578,38 @@ function F.UpdatePetPreview(entry, kind)
     if preview.model and tonumber(entry.creatureID) and
         tonumber(entry.creatureID) > 0 and
         preview.model.SetCreature then
-        local ok = pcall(preview.model.SetCreature,
-            preview.model, entry.creatureID)
-        if ok then
-            preview.model:Show()
-            if preview.model.SetFacing then
-                pcall(preview.model.SetFacing, preview.model,
-                    F.petPreviewFacing or 0.6)
-            end
-            if preview.model.SetPosition then
-                pcall(preview.model.SetPosition, preview.model,
-                    0, 0, 0)
-            end
+        -- 1.4.45: only reload the creature model when the
+        -- selection actually changes. Every RefreshPets
+        -- (aura/stat bursts, search keystrokes, toggle
+        -- hover) used to SetCreature the same mount/pet
+        -- again. The key clears when the model hides
+        -- (tab/sheet close), so returning reloads it.
+        local modelKey = kind .. ":" .. entry.creatureID
+        if F.petPreviewModelKey == modelKey and
+            preview.model:IsShown() then
             modelShown = true
+        else
+            local ok = pcall(preview.model.SetCreature,
+                preview.model, entry.creatureID)
+            if ok then
+                F.petPreviewModelKey = modelKey
+                preview.model:Show()
+                if preview.model.SetFacing then
+                    pcall(preview.model.SetFacing,
+                        preview.model,
+                        F.petPreviewFacing or 0.6)
+                end
+                if preview.model.SetPosition then
+                    pcall(preview.model.SetPosition,
+                        preview.model, 0, 0, 0)
+                end
+                modelShown = true
+            else
+                F.petPreviewModelKey = nil
+            end
         end
+    else
+        F.petPreviewModelKey = nil
     end
     if modelShown then
         preview.icon:Hide()
@@ -8582,13 +8822,14 @@ F.RefreshPets = function()
                     index = i, name = name, icon = icon,
                     creatureID = creatureID, spellID = spellID,
                     summoned = summoned and true or false,
+                    lowerName = string.lower(name),
                 }
             end
         end
     end
     table.sort(entries, function(a, b)
         if a.summoned ~= b.summoned then return a.summoned end
-        return string.lower(a.name) < string.lower(b.name)
+        return a.lowerName < b.lowerName
     end)
 
     -- Collections search (1.4.41): plain name filter over
@@ -8599,7 +8840,7 @@ F.RefreshPets = function()
     if searchText ~= "" then
         local filtered = {}
         for _, entry in ipairs(entries) do
-            if string.find(string.lower(entry.name),
+            if string.find(entry.lowerName,
                 searchText, 1, true) then
                 filtered[#filtered + 1] = entry
             end
@@ -8869,8 +9110,19 @@ function F.CreatePetsPanel(parent)
         button.label:SetPoint("CENTER", button, "CENTER", 12, 0)
         -- CreateSetButton resets the border on leave;
         -- restore the selected-tab highlight instead.
-        button:SetScript("OnLeave", function()
-            F.RefreshPets()
+        -- 1.4.45: recolor this toggle only; a full
+        -- RefreshPets per hover-leave rebuilt the grid
+        -- and reloaded the preview model.
+        button:SetScript("OnLeave", function(self)
+            local selected = F.petSection == kind
+            self:SetBackdropBorderColor(
+                selected and 1 or 0.34,
+                selected and 0.82 or 0.27,
+                selected and 0.25 or 0.17, 1)
+            self:SetBackdropColor(
+                selected and 0.25 or 0.08,
+                selected and 0.19 or 0.06,
+                selected and 0.07 or 0.04, 1)
         end)
         F.petToggleButtons[kind] = button
     end
@@ -8924,7 +9176,13 @@ function F.CreatePetsPanel(parent)
         if F.petsScroll then
             F.petsScroll:SetVerticalScroll(0)
         end
-        if F.RefreshPets then F.RefreshPets() end
+        -- 1.4.45: coalesce keystrokes into one grid
+        -- rebuild (scheduler "pets" kind).
+        if F.ScheduleRefresh then
+            F.ScheduleRefresh("pets", 0.1)
+        elseif F.RefreshPets then
+            F.RefreshPets()
+        end
     end)
     searchBox:SetScript("OnEnterPressed", function(self)
         self:ClearFocus()
@@ -8989,30 +9247,33 @@ function F.CreatePetsPanel(parent)
             "BOTTOMRIGHT", -4, 4)
         model:EnableMouse(true)
         -- Drag the visual to rotate it.
+        -- 1.4.45: OnUpdate exists only while dragging.
+        local function PetModelUpdate(self)
+            local x = GetCursorPosition()
+            local delta = x - (self.lastX or x)
+            self.lastX = x
+            F.petPreviewFacing =
+                (F.petPreviewFacing or 0.6) + delta * 0.02
+            if self.SetFacing then
+                pcall(self.SetFacing, self,
+                    F.petPreviewFacing)
+            end
+        end
         model:SetScript("OnMouseDown", function(self, mouseButton)
             if mouseButton == "LeftButton" then
                 self.dragging = true
                 self.lastX = GetCursorPosition()
+                self:SetScript("OnUpdate", PetModelUpdate)
             end
         end)
         model:SetScript("OnMouseUp", function(self)
             self.dragging = false
-        end)
-        model:SetScript("OnUpdate", function(self)
-            if self.dragging then
-                local x = GetCursorPosition()
-                local delta = x - (self.lastX or x)
-                self.lastX = x
-                F.petPreviewFacing =
-                    (F.petPreviewFacing or 0.6) + delta * 0.02
-                if self.SetFacing then
-                    pcall(self.SetFacing, self,
-                        F.petPreviewFacing)
-                end
-            end
+            self:SetScript("OnUpdate", nil)
         end)
         model:SetScript("OnHide", function(self)
             self.dragging = false
+            self:SetScript("OnUpdate", nil)
+            F.petPreviewModelKey = nil
         end)
     end
     preview.name = detailFrame:CreateFontString(nil, "OVERLAY",
@@ -9101,26 +9362,29 @@ function F.CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
     if holdToRepeat then
         -- Hold to repeat: one step on press, then continuous
         -- rotation/zoom while the mouse stays down.
+        -- 1.4.45: OnUpdate exists only while holding (four
+        -- buttons ran it every frame the sheet was open).
+        local function HoldUpdate(self, elapsed)
+            self.holdTime = (self.holdTime or 0) + elapsed
+            if self.holdTime > 0.25 then
+                onClick(elapsed)
+            end
+        end
         button:SetScript("OnMouseDown", function(self, mouseButton)
             if mouseButton == "LeftButton" then
                 self.holding = true
                 self.holdTime = 0
+                self:SetScript("OnUpdate", HoldUpdate)
                 onClick()
             end
         end)
         button:SetScript("OnMouseUp", function(self)
             self.holding = false
-        end)
-        button:SetScript("OnUpdate", function(self, elapsed)
-            if self.holding then
-                self.holdTime = (self.holdTime or 0) + elapsed
-                if self.holdTime > 0.25 then
-                    onClick(elapsed)
-                end
-            end
+            self:SetScript("OnUpdate", nil)
         end)
         button:SetScript("OnHide", function(self)
             self.holding = false
+            self:SetScript("OnUpdate", nil)
         end)
     else
         button:SetScript("OnClick", onClick)
@@ -9133,6 +9397,7 @@ function F.CreateModelButton(parent, icon, x, y, onClick, tooltip, holdToRepeat)
     end)
     button:SetScript("OnLeave", function(self)
         self.holding = false
+        self:SetScript("OnUpdate", nil)
         self:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
         GameTooltip:Hide()
     end)
@@ -9145,7 +9410,10 @@ end
 -- PLAYER_PORTRAIT_UPDATE and after shapeshift settles, so
 -- the tab face always matches the current form/helm.
 function F.RefreshPortraits()
-    if frame and frame.portrait then
+    -- 1.4.45: closed sheet does no portrait work; OnShow
+    -- refreshes both.
+    if not frame or not frame:IsShown() then return end
+    if frame.portrait then
         SetPortraitTexture(frame.portrait, "player")
     end
     local tab = tabButtons.character
@@ -9303,23 +9571,28 @@ function F.CreateMainFrame()
     model:SetPoint("TOPLEFT", doll, "TOPLEFT", 46, -34)
     model:SetPoint("BOTTOMRIGHT", doll, "BOTTOMRIGHT", -46, 62)
     model:EnableMouse(true)
+    -- 1.4.45: OnUpdate exists only while dragging.
+    local function ModelDragUpdate(self)
+        local x = GetCursorPosition()
+        rotation = rotation + (x - lastCursorX) * 0.01
+        lastCursorX = x
+        self:SetRotation(rotation)
+    end
     model:SetScript("OnMouseDown", function(self, button)
         if button == "LeftButton" then
             draggingModel = true
             local x = GetCursorPosition()
             lastCursorX = x
+            self:SetScript("OnUpdate", ModelDragUpdate)
         end
     end)
-    model:SetScript("OnMouseUp", function()
+    model:SetScript("OnMouseUp", function(self)
         draggingModel = false
+        self:SetScript("OnUpdate", nil)
     end)
-    model:SetScript("OnUpdate", function(self)
-        if draggingModel then
-            local x = GetCursorPosition()
-            rotation = rotation + (x - lastCursorX) * 0.01
-            lastCursorX = x
-            self:SetRotation(rotation)
-        end
+    model:SetScript("OnHide", function(self)
+        draggingModel = false
+        self:SetScript("OnUpdate", nil)
     end)
     model:SetScript("OnMouseWheel", function(self, delta)
         zoom = math.max(-1.2, math.min(0.8, zoom + delta * 0.12))
@@ -9408,19 +9681,35 @@ function F.CreateMainFrame()
 
     frame:SetScript("OnHide", function()
         if F.presettingSwap then return end
+        if F.altFlyoutWatcher then
+            F.altFlyoutWatcher:Hide()
+        end
         F.SyncSecureUseButtons()
         F.CloseSwapMenu()
     end)
     frame:SetScript("OnShow", function()
         if F.presettingSwap then return end
+        if F.altFlyoutWatcher then
+            F.altFlyoutWatcher:Show()
+        end
         -- SelectTab already refreshes everything and syncs
         -- the secure buttons; doing both here too doubled
         -- the open cost (1.4.29 freeze on pressing C).
-        F.RefreshPortraits()
-        F.RefreshModel()
+        -- 1.4.45: opening straight onto a full-width tab
+        -- skips the model reload (doll covered); it loads
+        -- when a doll tab is selected.
         local tab = F.openingTab or F.GetDB().tab or
             "character"
         F.openingTab = nil
+        F.RefreshPortraits()
+        local covered = (tab == "reputation" or
+            tab == "skills" or tab == "currency" or
+            tab == "pets") and F.GetDB().sidePanelOpen
+        if covered then
+            F.modelDirty = true
+        else
+            F.RefreshModel()
+        end
         F.SelectTab(tab, true)
     end)
     F.RestorePosition()
@@ -9559,6 +9848,59 @@ function F.FormSignature()
     return form .. ":" .. meta
 end
 
+-- 1.4.45: one scheduler closure for the addon's life
+-- (ScheduleRefresh used to allocate + SetScript a new
+-- OnUpdate on every event of a burst), a "pets" kind for
+-- search keystrokes, and equipment+all due together run
+-- as the single RefreshAll pass that already includes
+-- equipment.
+local function RefreshSchedulerUpdate(self)
+    local pending = F.pendingRefresh
+    if not pending then
+        F.refreshTimerArmed = nil
+        self:SetScript("OnUpdate", nil)
+        return
+    end
+    local now = GetTime()
+    local shown = frame and frame:IsShown()
+    if pending.model and now >= pending.model then
+        pending.model = nil
+        if shown then
+            F.RefreshModel()
+            F.RefreshPortraits()
+        else
+            -- Closed sheet does no model work; the
+            -- model reloads when it opens (OnShow /
+            -- SelectTab back to the paperdoll).
+            F.modelDirty = true
+        end
+    end
+    local allDue = pending.all and now >= pending.all
+    if pending.equipment and now >= pending.equipment then
+        pending.equipment = nil
+        if shown and not allDue then
+            F.RefreshEquipment()
+        end
+    end
+    if allDue then
+        pending.all = nil
+        if shown then F.RefreshAll() end
+    end
+    if pending.pets and now >= pending.pets then
+        pending.pets = nil
+        if shown and currentTab == "pets" and
+            F.RefreshPets then
+            F.RefreshPets()
+        end
+    end
+    if not pending.model and not pending.equipment and
+        not pending.all and not pending.pets then
+        F.pendingRefresh = nil
+        F.refreshTimerArmed = nil
+        self:SetScript("OnUpdate", nil)
+    end
+end
+
 function F.ScheduleRefresh(kind, delay)
     F.pendingRefresh = F.pendingRefresh or {}
     local deadline = GetTime() + (delay or 0.15)
@@ -9566,40 +9908,11 @@ function F.ScheduleRefresh(kind, delay)
     if not current or deadline < current then
         F.pendingRefresh[kind] = deadline
     end
-    eventFrame:SetScript("OnUpdate", function(self)
-        local pending = F.pendingRefresh
-        if not pending then
-            self:SetScript("OnUpdate", nil)
-            return
-        end
-        local now = GetTime()
-        local shown = frame and frame:IsShown()
-        if pending.model and now >= pending.model then
-            pending.model = nil
-            if shown then
-                F.RefreshModel()
-                F.RefreshPortraits()
-            else
-                -- Closed sheet does no model work; the
-                -- model reloads when it opens (OnShow /
-                -- SelectTab back to the paperdoll).
-                F.modelDirty = true
-            end
-        end
-        if pending.equipment and now >= pending.equipment then
-            pending.equipment = nil
-            if shown then F.RefreshEquipment() end
-        end
-        if pending.all and now >= pending.all then
-            pending.all = nil
-            if shown then F.RefreshAll() end
-        end
-        if not pending.model and not pending.equipment and
-            not pending.all then
-            F.pendingRefresh = nil
-            self:SetScript("OnUpdate", nil)
-        end
-    end)
+    if not F.refreshTimerArmed then
+        F.refreshTimerArmed = true
+        eventFrame:SetScript("OnUpdate",
+            RefreshSchedulerUpdate)
+    end
 end
 
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
@@ -9626,6 +9939,31 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
             F.ScheduleRefresh("equipment", 0.15)
         end
         return
+    end
+    -- 1.4.45: bag/equipment changes bump the bag version
+    -- (invalidates weapon-signature / flyout-list caches)
+    -- and mark the side panel dirty (sets availability).
+    -- Panel-relevant events mark it too; generic stat/aura
+    -- bursts no longer rebuild the open side panel.
+    if event == "BAG_UPDATE" or
+        event == "PLAYER_EQUIPMENT_CHANGED" then
+        F.bagVersion = (F.bagVersion or 0) + 1
+        F.panelDirty = true
+    elseif event == "UPDATE_FACTION" or
+        event == "CURRENCY_DISPLAY_UPDATE" or
+        event == "KNOWN_TITLES_UPDATE" or
+        event == "SKILL_LINES_CHANGED" or
+        event == "CHAT_MSG_SKILL" or
+        event == "COMPANION_LEARNED" or
+        event == "COMPANION_UNLEARNED" or
+        event == "COMPANION_UPDATE" or
+        event == "PET_UI_UPDATE" or
+        event == "UNIT_PET" or
+        event == "UNIT_NAME_UPDATE" or
+        event == "EQUIPMENT_SETS_CHANGED" or
+        event == "WEAR_EQUIPMENT_SET" or
+        event == "PLAYER_LEVEL_UP" then
+        F.panelDirty = true
     end
     if event == "UNIT_AURA" and arg1 ~= "player" then
         return
@@ -9754,7 +10092,15 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "BAG_UPDATE" or
         event == "PLAYER_EQUIPMENT_CHANGED" then
         if not InCombatLockdown() then
-            F.SyncSecureWeaponButtons()
+            -- 1.4.45: hidden-sheet bag bursts debounce;
+            -- equipment changes and an open sheet sync now.
+            if event == "BAG_UPDATE" and
+                not (frame and frame:IsShown()) and
+                F.ScheduleWeaponSync then
+                F.ScheduleWeaponSync()
+            else
+                F.SyncSecureWeaponButtons()
+            end
         end
     end
     if event == "PLAYER_EQUIPMENT_CHANGED" then
