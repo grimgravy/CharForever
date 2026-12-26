@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.37
+Version: 1.4.38
 
 ## Install
 
@@ -45,8 +45,10 @@ Version: 1.4.37
   Tree Form) while the sheet is open.
 - Small gold swap arrows beside every equipment slot (right side
   of the left column, left side of the right column, above the
-  weapons) open a dark/gold list of equippable bag items for
-  that slot, icon + quality-colored name, scrollable; plain
+  weapons) open the original EquipmentFlyout box for
+  that slot: UI-GearManager-Flyout background, icon-only
+  cells 5 per row (paging past 20), Place in Bags as
+  the first cell, item tooltip on hover; plain
   or **Alt+left-click** an item to equip it. Works on empty
   slots too. **Holding Alt alone** over any equipment slot
   (weapons, trinkets, tabard, ammo and armor alike) opens
@@ -56,9 +58,9 @@ Version: 1.4.37
   while the mouse is over the slot or inside the list keeps
   it open to click. It closes a moment after the mouse
   leaves slot+list, on Esc, on clicking outside the sheet,
-  or after picking an item / **Place In Bags** (the button
-  under the list that removes the equipped item into your
-  bags). **Alt+left-click** a slot still toggles the list.
+  or after picking an item / **Place in Bags** (the
+  first cell, which removes the equipped item into
+  your bags). **Alt+left-click** a slot still toggles the list.
   In combat only weapon swaps are allowed: weapon lists are
   preset out of combat automatically, so a list first opened
   during combat (any form, e.g. bear) -- by holding Alt over
@@ -66,7 +68,7 @@ Version: 1.4.37
   plain-clicks its weapon in through a preset secure
   button; the Alt press / slot hover re-arms every row
   securely, with no extra modifier tap. In combat a weapon
-  list shows only the 10 preset rows and does not scroll,
+  flyout shows only the 10 preset items and does not page,
   and armor/trinket/tabard/ammo rows and Place In Bags
   refuse with a chat message (weapons only). Every weapon
   that was in your bags or equipped before combat stays
@@ -705,3 +707,17 @@ Version: 1.4.37
   right-click it in the bags instead of looping back to
   the list. `/charforever debug` also shows the pooled
   weapon count per slot.
+
+- 1.4.38: the custom swap box is removed and the
+  original flyout box put in its place (Alan: "remove
+  essa caixa e ponha do original"). No more wide name
+  list, title, scroll bar or Place In Bags bar: the
+  flyout is now the stock EquipmentFlyout -- 
+  UI-GearManager-Flyout background slices, 37x37
+  icon-only cells, 5 per row, 4 rows per page with
+  prev/next paging, Place in Bags
+  (UI-GearManager-ItemIntoBag) as the first cell, item
+  tooltip on hover, weapons/ammo flyout below the slot
+  like stock. Alt alone, Alt+left-click, swap arrows,
+  weapon swap in combat through the preset secure
+  cells and every other shortcut are unchanged.

@@ -1,10 +1,10 @@
--- CharForever 1.4.37
+-- CharForever 1.4.38
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.37"
+local VERSION = "1.4.38"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -44,9 +44,9 @@ local draggingModel = false
 local lastCursorX = 0
 local originalToggleCharacter
 local pendingShowTab
-local dollFrame, swapMenu, swapCatcher, swapTitle, swapEmpty
-local swapPlaceButton
-local swapRows, swapScroll, swapChild
+local dollFrame, swapMenu, swapCatcher
+local swapPlaceButton, swapBgTextures
+local swapRows, swapNavFrame, swapPrevButton, swapNextButton
 local swapSlot
 local swapArrows = {}
 local hoveredSwapArrow
@@ -439,6 +439,15 @@ end
 -- be armed until combat ends -- no secure attribute may
 -- be created for it in combat -- and right-clicking it
 -- in the bags equips it the stock way.
+-- 1.4.38 (Alan: remove this box, put the original):
+-- the custom wide name list (title, scroll bar, name
+-- rows, Place In Bags bar) is gone. The flyout is now
+-- the stock EquipmentFlyout box: UI-GearManager-Flyout
+-- background slices, 37x37 icon-only cells, 5 per row,
+-- Place In Bags (UI-GearManager-ItemIntoBag) as the
+-- first cell, tooltip on hover, paging past 20 cells.
+-- Internal row objects and their preset secure overlays
+-- are unchanged -- they simply sit at grid geometry.
 function F.SecureEquipMacro(slot, bag, bagSlot, combatOnly)
     if combatOnly == "nocombat" then
         -- Armor/trinket/tabard/ammo rows: never equip in
@@ -1410,23 +1419,24 @@ end
 
 function F.GetSwapRow(index)
     if swapRows[index] then return swapRows[index] end
-    local row = CreateFrame("Button", nil, swapChild)
-    row:SetWidth(238)
-    row:SetHeight(30)
-    row.bg = row:CreateTexture(nil, "BACKGROUND")
-    row.bg:SetAllPoints(row)
-    row.bg:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
-    row.bg:SetVertexColor(0.05, 0.04, 0.03, 0.9)
+    -- Stock EquipmentFlyout cell (1.4.38): 37x37
+    -- icon-only button, no name label, quality border
+    -- and stack count like the original item button.
+    local row = CreateFrame("Button", nil, swapMenu)
+    row:SetWidth(37)
+    row:SetHeight(37)
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetWidth(24)
-    row.icon:SetHeight(24)
-    row.icon:SetPoint("LEFT", 4, 0)
+    row.icon:SetPoint("TOPLEFT", 2, -2)
+    row.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    row.label:SetPoint("LEFT", 34, 0)
-    row.label:SetWidth(200)
-    row.label:SetJustifyH("LEFT")
-    row.label:SetWordWrap(false)
+    row.border = row:CreateTexture(nil, "OVERLAY")
+    row.border:SetAllPoints(row)
+    row.border:SetTexture(
+        "Interface\\Common\\WhiteIconFrame")
+    row.border:Hide()
+    row.count = row:CreateFontString(nil, "OVERLAY",
+        "NumberFontNormal")
+    row.count:SetPoint("BOTTOMRIGHT", -2, 2)
     local highlight = row:CreateTexture(nil, "HIGHLIGHT")
     highlight:SetAllPoints(row)
     highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
@@ -1525,10 +1535,13 @@ function F.CreateSwapMenu()
     swapCatcher:Hide()
 
     swapMenu = CreateFrame("Frame", "CharForeverSwapMenu", frame)
-    swapMenu:SetWidth(272)
+    -- Stock EquipmentFlyout box (1.4.38): no window
+    -- skin, no title -- only the UI-GearManager-Flyout
+    -- background slices behind a 5-per-row icon grid.
+    swapMenu:SetWidth(49)
+    swapMenu:SetHeight(54)
     swapMenu:SetFrameStrata("FULLSCREEN_DIALOG")
     swapMenu:SetToplevel(true)
-    F.ApplyWindowSkin(swapMenu)
     swapMenu:Hide()
     tinsert(UISpecialFrames, "CharForeverSwapMenu")
     -- Esc closes only this menu, not the sheet behind it,
@@ -1562,62 +1575,27 @@ function F.CreateSwapMenu()
         end
     end)
 
-    swapTitle = swapMenu:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    swapTitle:SetPoint("TOPLEFT", 10, -8)
-    swapTitle:SetTextColor(1, 0.82, 0.25)
+    swapBgTextures = {}
+    for index = 1, 8 do
+        local bg = swapMenu:CreateTexture(nil, "BACKGROUND")
+        bg:SetTexture(
+            "Interface\PaperDollInfoFrame\UI-GearManager-Flyout")
+        bg:Hide()
+        swapBgTextures[index] = bg
+    end
 
-    swapEmpty = swapMenu:CreateFontString(nil, "OVERLAY",
-        "GameFontHighlightSmall")
-    swapEmpty:SetPoint("TOPLEFT", 10, -32)
-    swapEmpty:SetWidth(250)
-    swapEmpty:SetJustifyH("LEFT")
-    swapEmpty:SetText("No items in your bags for this slot.")
-
-    -- "Place In Bags" (1.4.30): the remove half of the
-    -- original panel's Alt+click swap/remove. Alt+left-
-    -- click a slot (or its swap arrow) opens this list;
-    -- this button unequips the item into the bags.
+    -- "Place In Bags": first cell of the stock flyout,
+    -- icon only (UI-GearManager-ItemIntoBag), tooltip
+    -- on hover. Clicking unequips into the bags.
     swapPlaceButton = CreateFrame("Button", nil, swapMenu)
-    swapPlaceButton:SetHeight(34)
-    swapPlaceButton:SetPoint("BOTTOMLEFT", 6, 6)
-    swapPlaceButton:SetPoint("BOTTOMRIGHT", -28, 6)
-    swapPlaceButton:SetBackdrop({
-        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = 8,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    swapPlaceButton:SetBackdropColor(0.09, 0.06, 0.04, 1)
-    swapPlaceButton:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
-    -- Icon exactly like the BagForever Bags title icon
-    -- (and the original backpack): INV_Misc_Bag_08
-    -- cropped 0.08-0.92 to hide the square icon border,
-    -- inset 8 inside a 34x34 frame, gold minimap
-    -- tracking ring over it.
-    local placeIconFrame = CreateFrame("Frame", nil,
-        swapPlaceButton)
-    placeIconFrame:EnableMouse(false)
-    placeIconFrame:SetWidth(34)
-    placeIconFrame:SetHeight(34)
-    placeIconFrame:SetPoint("LEFT", 2, 0)
-    swapPlaceButton.icon = placeIconFrame:CreateTexture(nil,
-        "ARTWORK")
-    swapPlaceButton.icon:SetPoint("TOPLEFT", 8, -8)
-    swapPlaceButton.icon:SetPoint("BOTTOMRIGHT", -8, 8)
+    swapPlaceButton:SetWidth(37)
+    swapPlaceButton:SetHeight(37)
+    swapPlaceButton.icon = swapPlaceButton:CreateTexture(
+        nil, "ARTWORK")
+    swapPlaceButton.icon:SetPoint("TOPLEFT", 2, -2)
+    swapPlaceButton.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     swapPlaceButton.icon:SetTexture(
-        "Interface\\Icons\\INV_Misc_Bag_08")
-    swapPlaceButton.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    local placeIconRing = placeIconFrame:CreateTexture(nil,
-        "OVERLAY")
-    placeIconRing:SetAllPoints(placeIconFrame)
-    placeIconRing:SetTexture(
-        "Interface\\Minimap\\MiniMap-TrackingBorder")
-    placeIconRing:SetVertexColor(0.85, 0.70, 0.35)
-    swapPlaceButton.label = swapPlaceButton:CreateFontString(
-        nil, "OVERLAY", "GameFontNormal")
-    swapPlaceButton.label:SetPoint("CENTER", 16, 0)
-    swapPlaceButton.label:SetText("Place In Bags")
-    swapPlaceButton.label:SetTextColor(1, 0.82, 0.25)
+        "Interface\\PaperDollInfoFrame\\UI-GearManager-ItemIntoBag")
     local placeHighlight = swapPlaceButton:CreateTexture(nil,
         "HIGHLIGHT")
     placeHighlight:SetAllPoints(swapPlaceButton)
@@ -1625,11 +1603,10 @@ function F.CreateSwapMenu()
         "Interface\\Buttons\\ButtonHilight-Square")
     placeHighlight:SetBlendMode("ADD")
     swapPlaceButton:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Place In Bags")
-        GameTooltip:AddLine(
-            "Remove the equipped item into your bags.",
-            0.5, 0.5, 0.5)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(
+            EQUIPMENT_MANAGER_PLACE_IN_BAGS or
+            "Place in Bags", 1, 1, 1)
         GameTooltip:Show()
     end)
     swapPlaceButton:SetScript("OnLeave", function()
@@ -1679,26 +1656,39 @@ function F.CreateSwapMenu()
         if F.RefreshModel then F.RefreshModel() end
     end)
 
-    swapScroll = CreateFrame("ScrollFrame", "CharForeverSwapScroll",
-        swapMenu, "UIPanelScrollFrameTemplate")
-    swapScroll:SetPoint("TOPLEFT", 6, -28)
-    swapScroll:SetPoint("BOTTOMRIGHT", -28, 38)
-    swapChild = CreateFrame("Frame", nil, swapScroll)
-    swapChild:SetWidth(238)
-    swapChild:SetHeight(30)
-    swapScroll:SetScrollChild(swapChild)
-    swapScroll:EnableMouseWheel(true)
-    swapScroll:SetScript("OnMouseWheel", function(self, delta)
-        local bar = _G[self:GetName() .. "ScrollBar"]
-        if bar then bar:SetValue(bar:GetValue() - delta * 62) end
-        if swapMenu then
-            swapMenu:SetAttribute("cfscroll",
-                tostring(bar and bar:GetValue() or 0))
-        end
-        if F.ScheduleSecureSwapSync then
-            F.ScheduleSecureSwapSync()
-        end
-    end)
+    -- Paging past 20 cells (4 rows x 5), like stock:
+    -- prev/next arrows under the grid, shown only when
+    -- there is more than one page.
+    swapNavFrame = CreateFrame("Frame", nil, swapMenu)
+    swapNavFrame:SetHeight(24)
+    swapNavFrame:Hide()
+    local function NavButton(texture, point, delta)
+        local button = CreateFrame("Button", nil,
+            swapNavFrame)
+        button:SetWidth(24)
+        button:SetHeight(24)
+        button:SetPoint(point, swapNavFrame, point, 0, 0)
+        button:SetNormalTexture(
+            "Interface\\Buttons\\UI-SpellbookIcon-" ..
+            texture .. "-Up")
+        button:SetPushedTexture(
+            "Interface\\Buttons\\UI-SpellbookIcon-" ..
+            texture .. "-Down")
+        button:SetDisabledTexture(
+            "Interface\\Buttons\\UI-SpellbookIcon-" ..
+            texture .. "-Disabled")
+        button:SetHighlightTexture(
+            "Interface\\Buttons\\UI-Common-MouseHilight",
+            "ADD")
+        button:SetScript("OnClick", function()
+            if F.ChangeSwapPage then
+                F.ChangeSwapPage(delta)
+            end
+        end)
+        return button
+    end
+    swapPrevButton = NavButton("PrevPage", "BOTTOMLEFT", -1)
+    swapNextButton = NavButton("NextPage", "BOTTOMRIGHT", 1)
     swapRows = {}
     -- Prebuild rows and their secure overlays now, out of
     -- combat: creating/setting up a secure frame during
@@ -1959,8 +1949,9 @@ function F.PresetWeaponSwapOverlays()
                     pool[id] = true
                 end
             end
-            for index = 1, math.min(20, #swapRows) do
-                PoolItem(swapRows[index].link)
+            for index = 1,
+                math.min(20, #(F.swapItems or {})) do
+                PoolItem(F.swapItems[index].link)
             end
             PoolItem(GetInventoryItemLink("player", slot))
             local slotOverlay = secureWeaponButtons[slot]
@@ -2163,6 +2154,170 @@ end
 -- slot+flyout. Arrow / Alt+left opens keep the old
 -- toggle and stay open until Esc / click outside / a row
 -- click, like before.
+
+-- Stock EquipmentFlyout geometry (1.4.38): 37x37 cells,
+-- 5 per row, 4 rows per page, UI-GearManager-Flyout
+-- background slices (one-slot / one-row / multi-row
+-- texcoords and sizes from the original flyout).
+function F.LayoutSwapFlyout(cellCount, pageCount)
+    local cols = math.min(math.max(cellCount, 1), 5)
+    local rows = math.max(1, math.ceil(cellCount / 5))
+    local used = 0
+    local function Bg(coords, width, height, point, rel,
+        relPoint, x, y)
+        used = used + 1
+        local bg = swapBgTextures[used]
+        if not bg then return nil end
+        bg:ClearAllPoints()
+        bg:SetTexCoord(coords[1], coords[2], coords[3],
+            coords[4])
+        bg:SetWidth(width)
+        bg:SetHeight(height)
+        bg:SetPoint(point, rel, relPoint, x, y)
+        bg:Show()
+        return bg
+    end
+    local width, height
+    if cellCount <= 1 then
+        width, height = 49, 54
+        local left = Bg({0, 0.09765625, 0.5546875,
+            0.77734375}, 25, 54, "TOPLEFT", swapMenu,
+            "TOPLEFT", -5, 4)
+        Bg({0.41796875, 0.51171875, 0.5546875,
+            0.77734375}, 24, 54, "TOPLEFT", left,
+            "TOPRIGHT", 0, 0)
+    elseif rows == 1 then
+        width = 43 + math.max(cols - 2, 0) * 41 + 47
+        height = 54
+        local last = Bg({0, 0.16796875, 0.5546875,
+            0.77734375}, 43, 54, "TOPLEFT", swapMenu,
+            "TOPLEFT", -5, 4)
+        for _ = 2, cols - 1 do
+            last = Bg({0.16796875, 0.328125, 0.5546875,
+                0.77734375}, 41, 54, "TOPLEFT", last,
+                "TOPRIGHT", 0, 0)
+        end
+        Bg({0.328125, 0.51171875, 0.5546875,
+            0.77734375}, 47, 54, "TOPLEFT", last,
+            "TOPRIGHT", 0, 0)
+    else
+        width = 214
+        height = 49 + math.max(rows - 2, 0) * 42 + 49
+        local last = Bg({0, 0.8359375, 0, 0.19140625},
+            214, 49, "TOPLEFT", swapMenu, "TOPLEFT",
+            -5, 4)
+        for _ = 2, rows - 1 do
+            last = Bg({0, 0.8359375, 0.19140625,
+                0.35546875}, 214, 42, "TOPLEFT", last,
+                "BOTTOMLEFT", 0, 0)
+        end
+        Bg({0, 0.8359375, 0.35546875, 0.546875},
+            214, 49, "TOPLEFT", last, "BOTTOMLEFT",
+            0, 0)
+    end
+    for index = used + 1, #swapBgTextures do
+        swapBgTextures[index]:Hide()
+    end
+    if pageCount and pageCount > 1 then
+        height = height + 24
+        swapNavFrame:ClearAllPoints()
+        swapNavFrame:SetPoint("BOTTOMLEFT", swapMenu,
+            "BOTTOMLEFT", 0, 0)
+        swapNavFrame:SetPoint("BOTTOMRIGHT", swapMenu,
+            "BOTTOMRIGHT", 0, 0)
+        swapNavFrame:Show()
+    else
+        swapNavFrame:Hide()
+    end
+    swapMenu:SetWidth(width)
+    swapMenu:SetHeight(height)
+end
+
+function F.RenderSwapFlyout()
+    local cells = F.swapCells or {}
+    local pageCount = math.max(1, math.ceil(#cells / 20))
+    local page = math.min(math.max(F.swapPage or 1, 1),
+        pageCount)
+    F.swapPage = page
+    swapMenu:SetAttribute("cfscroll",
+        tostring(page - 1))
+    local first = (page - 1) * 20 + 1
+    local last = math.min(#cells, first + 19)
+    F.LayoutSwapFlyout(math.max(last - first + 1, 0),
+        pageCount)
+    if swapPrevButton then
+        if page > 1 then
+            swapPrevButton:Enable()
+        else
+            swapPrevButton:Disable()
+        end
+    end
+    if swapNextButton then
+        if page < pageCount then
+            swapNextButton:Enable()
+        else
+            swapNextButton:Disable()
+        end
+    end
+    for index, row in ipairs(swapRows) do
+        row:Hide()
+        row.bag, row.bagSlot, row.link = nil, nil, nil
+        row:SetAttribute("cflink", "")
+        row:SetAttribute("cfitemid", "")
+    end
+    if swapPlaceButton then swapPlaceButton:Hide() end
+    for cellIndex = first, last do
+        local cell = cells[cellIndex]
+        local pos = cellIndex - first
+        local x = 3 + (pos % 5) * 41
+        local y = -3 - math.floor(pos / 5) * 42
+        if cell.place then
+            swapPlaceButton:ClearAllPoints()
+            swapPlaceButton:SetPoint("TOPLEFT", swapMenu,
+                "TOPLEFT", x, y)
+            swapPlaceButton:Show()
+        else
+            local item = cell.item
+            local row = F.GetSwapRow(cell.itemIndex)
+            row.bag, row.bagSlot, row.link =
+                item.bag, item.bagSlot, item.link
+            row:SetAttribute("cflink", item.link or "")
+            row:SetAttribute("cfitemid",
+                string.match(item.link or "",
+                    "item:(%d+)") or "")
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", swapMenu, "TOPLEFT",
+                x, y)
+            row.icon:SetTexture(item.texture)
+            local color = ITEM_QUALITY_COLORS[item.quality]
+            if color and item.quality and
+                item.quality > 1 then
+                row.border:SetVertexColor(color.r, color.g,
+                    color.b)
+                row.border:Show()
+            else
+                row.border:Hide()
+            end
+            if item.count and item.count > 1 then
+                row.count:SetText(item.count)
+                row.count:Show()
+            else
+                row.count:Hide()
+            end
+            row:Show()
+        end
+    end
+end
+
+function F.ChangeSwapPage(delta)
+    if not swapMenu or not swapMenu:IsShown() then
+        return
+    end
+    F.swapPage = (F.swapPage or 1) + delta
+    F.RenderSwapFlyout()
+    F.SyncSecureSwapButtons()
+end
+
 function F.OpenSwapMenu(slot, anchor, side, altHover)
     if swapSlot == slot and swapMenu and swapMenu:IsShown() then
         if altHover then
@@ -2194,8 +2349,11 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
                 if name and slots then
                     for _, candidate in ipairs(slots) do
                         if candidate == slot then
+                            local _, count =
+                                GetContainerItemInfo(bag, bagSlot)
                             table.insert(items, {
                                 bag = bag, bagSlot = bagSlot, link = link,
+                                count = count or 1,
                                 name = name, quality = quality or 1,
                                 itemLevel = itemLevel or 0,
                                 texture = texture,
@@ -2215,108 +2373,76 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
         return a.name < b.name
     end)
 
-    -- 1.4.34: in combat a weapon list shows only the 10
-    -- preset rows and does not scroll, so every visible
-    -- row is the row its secure overlay was preset for
-    -- (a scrolled row could never be armed in combat).
+    -- 1.4.34: in combat a weapon flyout shows only the
+    -- 10 preset items and does not page, so every
+    -- visible cell is the cell its secure overlay was
+    -- preset for.
     local combatWeaponList = InCombatLockdown() and
         F.IsWeaponSlot(slot)
     if combatWeaponList then
         while #items > 10 do table.remove(items) end
     end
-    if swapScroll then
-        swapScroll:EnableMouseWheel(not combatWeaponList)
-        local scrollBar =
-            _G["CharForeverSwapScrollScrollBar"]
-        if scrollBar then
-            if combatWeaponList then
-                scrollBar:Hide()
-            else
-                scrollBar:Show()
-            end
-        end
-    end
-    swapTitle:SetText((SLOT_NAMES[slot] or "Slot") .. " (" ..
-        #items .. ")")
-    if swapPlaceButton then
-        local equipped = GetInventoryItemLink("player", slot)
-        if equipped then
-            swapPlaceButton:Enable()
-            swapPlaceButton:SetAlpha(1)
-            swapPlaceButton.label:SetTextColor(1, 0.82, 0.25)
-        else
-            swapPlaceButton:Disable()
-            swapPlaceButton:SetAlpha(0.45)
-            swapPlaceButton.label:SetTextColor(0.6, 0.6, 0.6)
-        end
-    end
-    local visible = math.min(#items, 10)
-    -- +40 for the "Place In Bags" button under the list.
-    swapMenu:SetHeight(78 + math.max(visible, 1) * 31)
-    if #items == 0 then
-        swapEmpty:Show()
-        swapScroll:Hide()
-    else
-        swapEmpty:Hide()
-        swapScroll:Show()
+    F.swapItems = items
+    -- Stock flyout cells: Place In Bags first (only
+    -- when something is equipped), then the bag items.
+    local cells = {}
+    if GetInventoryItemLink("player", slot) then
+        cells[#cells + 1] = { place = true }
     end
     for index, item in ipairs(items) do
-        local row = F.GetSwapRow(index)
-        row.bag, row.bagSlot, row.link = item.bag, item.bagSlot, item.link
-        row:SetAttribute("cflink", item.link or "")
-        row:SetAttribute("cfitemid",
-            string.match(item.link or "", "item:(%d+)") or "")
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", swapChild, "TOPLEFT", 0,
-            -(index - 1) * 31)
-        row.icon:SetTexture(item.texture)
-        row.label:SetText(item.name)
-        local color = ITEM_QUALITY_COLORS[item.quality]
-        if color then
-            row.label:SetTextColor(color.r, color.g, color.b)
-        else
-            row.label:SetTextColor(1, 1, 1)
+        cells[#cells + 1] = { item = item,
+            itemIndex = index }
+    end
+    F.swapCells = cells
+    F.swapPage = 1
+    if #cells == 0 then
+        -- Stock shows no flyout at all here. Suppress
+        -- the Alt watcher for this slot so it does not
+        -- rescan the bags every tick.
+        F.CloseSwapMenu()
+        if altHover then
+            F.altFlyoutSuppressedSlot = slot
         end
-        row:Show()
+        swapSlot = nil
+        F.swapAltHover = false
+        return
     end
-    for index = #items + 1, #swapRows do
-        swapRows[index]:Hide()
-        swapRows[index].bag = nil
-        swapRows[index].bagSlot = nil
-        swapRows[index].link = nil
-        swapRows[index]:SetAttribute("cflink", "")
-        swapRows[index]:SetAttribute("cfitemid", "")
-    end
-    swapChild:SetHeight(math.max(30, #items * 31))
-    local bar = _G["CharForeverSwapScrollScrollBar"]
-    if bar then bar:SetValue(0) end
+    F.RenderSwapFlyout()
 
     swapMenu:ClearAllPoints()
     if side == "left" then
-        swapMenu:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 10)
+        swapMenu:SetPoint("TOPLEFT", anchor, "TOPRIGHT",
+            -2, 14)
     elseif side == "right" then
-        swapMenu:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -4, 10)
+        swapMenu:SetPoint("TOPRIGHT", anchor, "TOPLEFT",
+            2, 14)
     else
-        swapMenu:SetPoint("BOTTOM", anchor, "TOP", 0, 4)
+        -- Weapons/ammo: stock vertical flyout below
+        -- the slot.
+        local button = equipButtons[slot] or anchor
+        swapMenu:SetPoint("TOPLEFT", button, "BOTTOMLEFT",
+            -3, -2)
     end
     swapCatcher:Show()
     swapMenu:Show()
     swapMenu:Raise()
-    -- Keep the menu inside the window vertically.
+    -- Keep the flyout on screen vertically; like
+    -- stock it may extend below the sheet (weapons).
     local menuTop = swapMenu:GetTop()
     local frameTop = frame:GetTop()
-    local menuBottom = swapMenu:GetBottom()
-    local frameBottom = frame:GetBottom()
-    if menuTop and frameTop and menuTop > frameTop - 4 then
-        local point, relative, relPoint, x, y = swapMenu:GetPoint()
+    if menuTop and frameTop and menuTop > frameTop - 4 and
+        side ~= "bottom" then
+        local point, relative, relPoint, x, y =
+            swapMenu:GetPoint()
         swapMenu:SetPoint(point, relative, relPoint, x,
             y - (menuTop - (frameTop - 4)))
-        menuBottom = swapMenu:GetBottom()
     end
-    if menuBottom and frameBottom and menuBottom < frameBottom + 4 then
-        local point, relative, relPoint, x, y = swapMenu:GetPoint()
+    local menuBottom = swapMenu:GetBottom()
+    if menuBottom and menuBottom < 4 then
+        local point, relative, relPoint, x, y =
+            swapMenu:GetPoint()
         swapMenu:SetPoint(point, relative, relPoint, x,
-            y + ((frameBottom + 4) - menuBottom))
+            y + (4 - menuBottom))
     end
     -- 1.4.37: in combat the secure rows cannot move, so
     -- move the plain menu onto them instead (sheet moved
