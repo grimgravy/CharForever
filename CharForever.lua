@@ -1,10 +1,10 @@
--- CharForever 1.4.24
+-- CharForever 1.4.25
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.24"
+local VERSION = "1.4.25"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -20,6 +20,9 @@ local model
 local titleText, classText, versionText
 local equipButtons = {}
 local secureUseButtons = {}
+local secureWeaponButtons = {}
+local secureFlyoutButtons = {}
+local secureSwapButtons = {}
 local hoveredEquipButton
 local altBagButton, altBagOwner, altBagHideAt
 local altFlyout, altFlyoutButtons, altFlyoutOwner
@@ -272,6 +275,13 @@ function F.SyncSecureUseButtons()
             end
         end
     end
+    F.SyncSecureWeaponButtons()
+    if not (altFlyout and altFlyout:IsShown()) then
+        F.HideSecureEquipOverlays(secureFlyoutButtons)
+    end
+    if not (swapMenu and swapMenu:IsShown()) then
+        F.HideSecureEquipOverlays(secureSwapButtons)
+    end
 end
 
 -- Only main hand / off hand / ranged (16-18) may change in
@@ -280,6 +290,281 @@ end
 function F.IsWeaponSlot(slot)
     return slot and slot >= 16 and slot <= 18
 end
+
+-- Secure weapon-swap overlays --------------------------------
+-- PickupInventoryItem is only partially protected: calling
+-- it from addon (tainted) code to equip a weapon in combat
+-- does not swap, and can leave the bag item locked/frozen
+-- until relog. EquipItemByName in combat only picks the
+-- item up (3.3.0 change). The working in-combat path is a
+-- macro, /equipslot <slot> <bag> <bagSlot>, run by a
+-- SecureActionButton whose attributes were preset OUT of
+-- combat (attributes, position, mouse and hit rect of a
+-- secure frame are all protected in combat).
+--
+-- Weapon slots 16/17/18 get a permanent overlay, synced
+-- out of combat to the best bag alternative (Alt+click).
+-- A [mod:alt] state driver shows it only while Alt is
+-- held and the sheet/paperdoll are shown, so it never sits
+-- as an invisible click blocker over the closed sheet, and
+-- opening the sheet in combat then pressing Alt still
+-- brings it up at the position synced before combat.
+-- The Alt flyout icons and swap-list rows get overlays
+-- synced when they are shown out of combat; a flyout/list
+-- first opened in combat cannot preset its secure buttons,
+-- so its plain click explains that instead of attempting
+-- the locking pickup swap. After a secure swap the bag
+-- slot holds the old weapon, so Alt+clicking again in the
+-- same combat toggles back; presets refresh out of combat.
+function F.SecureEquipMacro(slot, bag, bagSlot)
+    return "/equipslot " .. slot .. " " .. bag .. " " .. bagSlot
+end
+
+function F.WeaponSwapLocked(slot, bag, bagSlot)
+    if slot and type(IsInventoryItemLocked) == "function" and
+        IsInventoryItemLocked(slot) then
+        return true
+    end
+    if bag and bagSlot then
+        local _, _, locked = GetContainerItemInfo(bag, bagSlot)
+        if locked then return true end
+    end
+    return false
+end
+
+-- After a secure macro click, verify shortly after (the
+-- inventory link does not refresh in the same frame) and
+-- explain a refusal: weapon swaps trigger the global
+-- cooldown and cannot run during it, and a locked item or
+-- no room for a displaced off hand also refuses.
+function F.ScheduleWeaponSwapCheck(slot, beforeLink, expectedLink)
+    if not slot or not expectedLink or
+        beforeLink == expectedLink then
+        return
+    end
+    if not F.weaponSwapChecks then F.weaponSwapChecks = {} end
+    table.insert(F.weaponSwapChecks, {
+        at = GetTime() + 0.45, slot = slot,
+        beforeLink = beforeLink, expectedLink = expectedLink,
+    })
+    if not F.weaponSwapTimer then
+        local timer = CreateFrame("Frame", nil, UIParent)
+        timer:SetWidth(1)
+        timer:SetHeight(1)
+        timer:SetAlpha(0)
+        timer:EnableMouse(false)
+        timer:SetScript("OnUpdate", function(self)
+            local checks = F.weaponSwapChecks or {}
+            local remaining = {}
+            for _, check in ipairs(checks) do
+                if GetTime() < check.at then
+                    remaining[#remaining + 1] = check
+                else
+                    local nowLink = GetInventoryItemLink(
+                        "player", check.slot)
+                    if nowLink == check.beforeLink then
+                        F.Print("Weapon did not swap: wait " ..
+                            "for the global cooldown / item " ..
+                            "lock, then Alt+click again.")
+                    end
+                    F.RefreshEquipment()
+                    if F.RefreshModel then F.RefreshModel() end
+                end
+            end
+            F.weaponSwapChecks = remaining
+            if #remaining == 0 then self:Hide() end
+        end)
+        F.weaponSwapTimer = timer
+    end
+    F.weaponSwapTimer:Show()
+end
+
+function F.SecureEquipPreClick(overlay)
+    overlay.preClickLink = overlay.targetSlot and
+        GetInventoryItemLink("player", overlay.targetSlot)
+    if F.WeaponSwapLocked(overlay.targetSlot, overlay.bag,
+        overlay.bagSlot) then
+        F.Print("Weapon swap is locked (global cooldown); " ..
+            "click again in a moment.")
+    end
+end
+
+function F.SecureEquipPostClick(overlay)
+    F.ScheduleWeaponSwapCheck(overlay.targetSlot,
+        overlay.preClickLink, overlay.expectedLink)
+    F.RefreshEquipment()
+    if F.RefreshModel then F.RefreshModel() end
+end
+
+function F.CreateSecureEquipOverlay(name, plain, altOnly)
+    local template = altOnly and
+        "SecureActionButtonTemplate, SecureHandlerStateTemplate" or
+        "SecureActionButtonTemplate"
+    local overlay = CreateFrame("Button", name, UIParent, template)
+    local noop = ATTRIBUTE_NOOP or ""
+    overlay:SetAttribute("type1", noop)
+    overlay:SetAttribute("type2", noop)
+    overlay:SetAttribute("shift-type1", noop)
+    overlay:SetAttribute("ctrl-type1", noop)
+    overlay:SetAttribute("alt-shift-type1", noop)
+    overlay:SetAttribute("alt-ctrl-type1", noop)
+    overlay:SetAttribute("alt-ctrl-shift-type1", noop)
+    overlay:SetAttribute("shift-type2", noop)
+    overlay:SetAttribute("alt-type2", noop)
+    overlay:SetAttribute("alt-shift-type2", noop)
+    overlay:SetAttribute("ctrl-shift-type2", noop)
+    overlay:SetAttribute("alt-ctrl-shift-type2", noop)
+    overlay.plainButton = plain
+    overlay.slot = plain and plain.slot
+    overlay:SetWidth(38)
+    overlay:SetHeight(38)
+    overlay:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+    overlay:SetAlpha(0)
+    overlay:EnableMouse(false)
+    overlay:SetHitRectInsets(1000, 1000, 1000, 1000)
+    overlay:SetFrameStrata("TOOLTIP")
+    overlay:SetFrameLevel(1010)
+    overlay:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    local highlight = overlay:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetAllPoints(overlay)
+    highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+    highlight:SetBlendMode("ADD")
+    if altOnly then
+        -- Shown only while Alt is held and the sheet and
+        -- paperdoll are up; the snippet runs in the secure
+        -- restricted environment, so this show/hide works
+        -- in combat where insecure code cannot touch it.
+        if frame then overlay:SetFrameRef("sheet", frame) end
+        if dollFrame then
+            overlay:SetFrameRef("doll", dollFrame)
+        end
+        overlay:SetAttribute("_onstate-cfalt", [[
+            local sheet = self:GetFrameRef("sheet")
+            local doll = self:GetFrameRef("doll")
+            if newstate == "show" and sheet and
+                sheet:IsShown() and doll and doll:IsShown() then
+                self:Show()
+            else
+                self:Hide()
+            end
+        ]])
+        if type(RegisterStateDriver) == "function" then
+            RegisterStateDriver(overlay, "cfalt",
+                "[mod:alt] show; hide")
+        end
+        overlay:Hide()
+    else
+        overlay:Hide()
+    end
+    return overlay
+end
+
+-- Sync one secure equip overlay over its plain button.
+-- Out of combat only for position/size/mouse/hit rect/
+-- attributes; in combat only alpha may change, and only
+-- to keep an already-synced overlay visible or fade a
+-- stale one out.
+function F.SyncSecureEquipOverlay(overlay, plain, slot, bag,
+    bagSlot, link, visible, strata, level, altOnly)
+    if not overlay then return false end
+    if InCombatLockdown() then
+        local matches = overlay.targetSlot == slot and
+            overlay.bag == bag and overlay.bagSlot == bagSlot and
+            overlay.expectedLink == link and
+            overlay:IsMouseEnabled()
+        overlay:SetAlpha((visible and matches) and 1 or 0)
+        return matches and visible and true or false
+    end
+    local noop = ATTRIBUTE_NOOP or ""
+    overlay.targetSlot = slot
+    overlay.bag, overlay.bagSlot = bag, bagSlot
+    overlay.expectedLink = link
+    if plain and plain.GetLeft and plain:GetLeft() and
+        plain:GetTop() then
+        local ratio = plain:GetEffectiveScale() /
+            UIParent:GetEffectiveScale()
+        overlay:SetWidth(plain:GetWidth() * ratio)
+        overlay:SetHeight(plain:GetHeight() * ratio)
+        overlay:ClearAllPoints()
+        overlay:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+            plain:GetLeft() * ratio, plain:GetTop() * ratio)
+    end
+    overlay:SetFrameStrata(strata or "TOOLTIP")
+    overlay:SetFrameLevel(level or 1010)
+    if bag and bagSlot and slot then
+        local macro = F.SecureEquipMacro(slot, bag, bagSlot)
+        if altOnly then
+            overlay:SetAttribute("alt-type1", "macro")
+            overlay:SetAttribute("alt-macrotext1", macro)
+            overlay:SetAttribute("type1", noop)
+        else
+            overlay:SetAttribute("type1", "macro")
+            overlay:SetAttribute("macrotext1", macro)
+            overlay:SetAttribute("alt-type1", "macro")
+            overlay:SetAttribute("alt-macrotext1", macro)
+        end
+    else
+        overlay:SetAttribute("type1", noop)
+        overlay:SetAttribute("alt-type1", noop)
+        overlay:SetAttribute("macrotext1", "")
+        overlay:SetAttribute("alt-macrotext1", "")
+    end
+    if altOnly then
+        -- The state driver owns show/hide; keep mouse and
+        -- hit rect armed so pressing Alt in combat works
+        -- even if the sheet was opened during combat.
+        overlay:EnableMouse(true)
+        overlay:SetHitRectInsets(0, 0, 0, 0)
+        overlay:SetAlpha(1)
+    else
+        overlay:EnableMouse(visible and true or false)
+        if visible then
+            overlay:SetHitRectInsets(0, 0, 0, 0)
+            overlay:SetAlpha(1)
+            overlay:Show()
+        else
+            overlay:SetHitRectInsets(1000, 1000, 1000, 1000)
+            overlay:SetAlpha(0)
+            overlay:Hide()
+        end
+    end
+    return true
+end
+
+function F.HideSecureEquipOverlays(list)
+    for _, overlay in pairs(list or {}) do
+        if InCombatLockdown() then
+            -- Mouse/hit rect cannot change in combat; fade
+            -- out and let PLAYER_REGEN_ENABLED re-sync.
+            -- Tradeoff, same family as the trinket overlays:
+            -- a flyout/list synced before combat leaves its
+            -- invisible overlays clickable until combat ends.
+            overlay:SetAlpha(0)
+        else
+            overlay:EnableMouse(false)
+            overlay:SetHitRectInsets(1000, 1000, 1000, 1000)
+            overlay:SetAlpha(0)
+            overlay:Hide()
+        end
+    end
+end
+
+function F.SyncSecureWeaponButtons()
+    if InCombatLockdown() then return end
+    for slot = 16, 18 do
+        local overlay = secureWeaponButtons[slot]
+        local plain = equipButtons[slot]
+        if overlay and plain then
+            local link, bag, bagSlot
+            if F.BestBagItemForSlot then
+                link, bag, bagSlot = F.BestBagItemForSlot(slot)
+            end
+            F.SyncSecureEquipOverlay(overlay, plain, slot,
+                bag, bagSlot, link, true, "MEDIUM", 1001, true)
+        end
+    end
+end
+
 
 -- While a popup that is itself in UISpecialFrames (swap
 -- menu, set icon picker) is open, the main window is taken
@@ -452,8 +737,14 @@ function F.EquipClick(button, mouseButton)
         end
         return
     end
-    if InCombatLockdown() and not F.IsWeaponSlot(slot) then
-        F.Print("You cannot change armor in combat. Weapons only.")
+    if InCombatLockdown() then
+        if F.IsWeaponSlot(slot) then
+            F.Print("In combat, Alt+click the weapon slot " ..
+                "to swap weapons.")
+        else
+            F.Print("You cannot change armor in combat. " ..
+                "Weapons only.")
+        end
         return
     end
     PickupInventoryItem(slot)
@@ -479,6 +770,7 @@ local EQUIP_LOC_SLOTS = {
 function F.CloseSwapMenu()
     if swapMenu then swapMenu:Hide() end
     if swapCatcher then swapCatcher:Hide() end
+    F.HideSecureEquipOverlays(secureSwapButtons)
     swapSlot = nil
 end
 
@@ -546,25 +838,20 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
         return false
     end
     if InCombatLockdown() then
-        -- Weapon slots 16/17/18 only (guard above).
-        -- EquipItemByName is a protected call: from addon
-        -- code in combat it equips nothing, which is why
-        -- every Alt+click / flyout / swap-list weapon swap
-        -- in combat used to end at "Could not equip that
-        -- weapon in combat." A SecureActionButton cannot
-        -- fix the dynamic flyout/list either: its item
-        -- attribute, position and mouse state are protected
-        -- and cannot be set when the flyout opens in combat.
-        -- The pickup swap is the stock drag path (the same
-        -- one equipment sets already use for weapons in
-        -- combat) and the client allows it for weapon slots.
-        local equipped = F.PickupEquipBagItem(bag, bagSlot,
-            slot, link)
-        if not equipped then
-            F.Print("Could not equip that weapon in combat.")
-        end
+        -- Weapon slots 16/17/18 only (guard above), and
+        -- this plain-click path cannot equip them: the
+        -- pickup swap used in 1.4.24 calls the partially
+        -- protected PickupInventoryItem from addon code,
+        -- which does not swap in combat and can lock the
+        -- bag item. The secure overlays (Alt+click the
+        -- weapon slot, or a flyout/list synced before
+        -- combat) run /equipslot instead; reaching here
+        -- means that overlay was not armed, so say how.
+        F.Print("In combat, Alt+click the weapon slot to " ..
+            "swap. A specific flyout/list weapon must be " ..
+            "opened before combat starts.")
         F.CloseSwapMenu()
-        return equipped
+        return false
     end
     -- Out of combat, equip directly by link into the exact
     -- slot first: EquipItemByName with a slot lands
@@ -615,6 +902,34 @@ function F.GetSwapRow(index)
         -- into the slot this list was opened for.
         F.EquipBagItem(self.bag, self.bagSlot, swapSlot, self.link)
     end)
+    -- Secure overlay preset when the list is opened out
+    -- of combat, so the same click swaps a weapon in
+    -- combat via /equipslot (see SyncSecureEquipOverlay).
+    local overlay = F.CreateSecureEquipOverlay(
+        "CharForeverSwapEquip" .. index, row, false)
+    overlay:SetScript("OnEnter", function()
+        local onEnter = row:GetScript("OnEnter")
+        if onEnter then onEnter(row) end
+    end)
+    overlay:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+    overlay:SetScript("PreClick", function(self, mouseButton)
+        if mouseButton == "LeftButton" and
+            not IsShiftKeyDown() and not IsControlKeyDown() then
+            F.SecureEquipPreClick(self)
+        end
+    end)
+    overlay:SetScript("PostClick", function(self, mouseButton)
+        if mouseButton == "LeftButton" and
+            not IsShiftKeyDown() and not IsControlKeyDown() then
+            F.SecureEquipPostClick(self)
+            F.CloseSwapMenu()
+            F.HideAltBagButton(true)
+        end
+    end)
+    row.secureOverlay = overlay
+    secureSwapButtons[index] = overlay
     swapRows[index] = row
     return row
 end
@@ -643,6 +958,7 @@ function F.CreateSwapMenu()
     end)
     swapMenu:SetScript("OnHide", function()
         if swapCatcher then swapCatcher:Hide() end
+        F.HideSecureEquipOverlays(secureSwapButtons)
         swapSlot = nil
         F.ScheduleSpecialFrameRestore()
     end)
@@ -670,8 +986,68 @@ function F.CreateSwapMenu()
     swapScroll:SetScript("OnMouseWheel", function(self, delta)
         local bar = _G[self:GetName() .. "ScrollBar"]
         if bar then bar:SetValue(bar:GetValue() - delta * 62) end
+        if F.ScheduleSecureSwapSync then
+            F.ScheduleSecureSwapSync()
+        end
     end)
     swapRows = {}
+    -- Prebuild rows and their secure overlays now, out of
+    -- combat: creating/setting up a secure frame during
+    -- combat lockdown cannot arm it for that combat.
+    for index = 1, 40 do
+        local row = F.GetSwapRow(index)
+        row:Hide()
+    end
+end
+
+-- Position/preset the swap-list secure overlays over the
+-- visible rows. Out of combat this arms them; in combat
+-- only already-matching overlays stay visible.
+function F.ScheduleSecureSwapSync()
+    if not F.secureSwapSyncTimer then
+        local timer = CreateFrame("Frame", nil, UIParent)
+        timer:SetWidth(1)
+        timer:SetHeight(1)
+        timer:SetAlpha(0)
+        timer:EnableMouse(false)
+        timer:SetScript("OnUpdate", function(self)
+            if F.secureSwapSyncAt and
+                GetTime() >= F.secureSwapSyncAt then
+                F.secureSwapSyncAt = nil
+                self:Hide()
+                F.SyncSecureSwapButtons()
+            end
+        end)
+        timer:Hide()
+        F.secureSwapSyncTimer = timer
+    end
+    F.secureSwapSyncAt = GetTime() + 0.05
+    F.secureSwapSyncTimer:Show()
+end
+
+function F.SyncSecureSwapButtons()
+    if not swapMenu or not swapMenu:IsShown() then
+        F.HideSecureEquipOverlays(secureSwapButtons)
+        return
+    end
+    local menuLeft, menuRight = swapMenu:GetLeft(),
+        swapMenu:GetRight()
+    local menuTop, menuBottom = swapMenu:GetTop(),
+        swapMenu:GetBottom()
+    for index, row in ipairs(swapRows) do
+        local overlay = secureSwapButtons[index]
+        if overlay then
+            local visible = row:IsShown() and row.bag and
+                row:GetTop() and menuTop and
+                row:GetTop() <= menuTop and
+                row:GetBottom() and menuBottom and
+                row:GetBottom() >= menuBottom
+            F.SyncSecureEquipOverlay(overlay, row, swapSlot,
+                row.bag, row.bagSlot, row.link,
+                visible and true or false,
+                "FULLSCREEN_DIALOG", 1010, false)
+        end
+    end
 end
 
 function F.OpenSwapMenu(slot, anchor, side)
@@ -771,6 +1147,7 @@ function F.OpenSwapMenu(slot, anchor, side)
         swapMenu:SetPoint(point, relative, relPoint, x,
             y + ((frameBottom + 4) - menuBottom))
     end
+    F.SyncSecureSwapButtons()
 end
 
 function F.StyleSwapArrow(arrow, highlighted)
@@ -823,6 +1200,9 @@ function F.CreateSwapArrow(parent, slot, x, y, side)
         equipButtons[slot].swapSide = side
         if equipButtons[slot].secureOverlay then
             equipButtons[slot].secureOverlay.swapSide = side
+        end
+        if equipButtons[slot].weaponOverlay then
+            equipButtons[slot].weaponOverlay.swapSide = side
         end
     end
     local text = arrow:CreateFontString(nil, "OVERLAY",
@@ -985,6 +1365,7 @@ function F.HideAltBagButton(hideTooltips)
     altFlyoutOwner = nil
     if altBagButton then altBagButton:Hide() end
     if altFlyout then altFlyout:Hide() end
+    F.HideSecureEquipOverlays(secureFlyoutButtons)
     if hideTooltips then
         if ShoppingTooltip1 then ShoppingTooltip1:Hide() end
         GameTooltip:Hide()
@@ -1004,8 +1385,11 @@ function F.PlaceEquippedInBags(slot)
         F.Print("Put down the item on your cursor first.")
         return
     end
-    if InCombatLockdown() and not F.IsWeaponSlot(slot) then
-        F.Print("You cannot change armor in combat. Weapons only.")
+    if InCombatLockdown() then
+        -- Tainted PickupInventoryItem in combat can lock
+        -- the weapon instead of unequipping it.
+        F.Print("In combat, Alt+click the weapon slot " ..
+            "to swap weapons.")
         return
     end
     PickupInventoryItem(slot)
@@ -1215,7 +1599,30 @@ function F.CreateAltFlyout()
     altFlyoutButtons = {}
     flyout:Hide()
     altFlyout = flyout
+    -- Prebuild icons and secure overlays out of combat so
+    -- a flyout shown before combat can swap in combat.
+    for index = 1, 20 do
+        local button = F.GetAltFlyoutButton(index)
+        button:Hide()
+    end
     return flyout
+end
+
+function F.SyncSecureFlyoutButtons(owner, shown)
+    for index = 1, 20 do
+        local button = altFlyoutButtons and
+            altFlyoutButtons[index]
+        local overlay = secureFlyoutButtons[index]
+        if button and overlay then
+            local visible = index <= (shown or 0) and
+                button:IsShown()
+            F.SyncSecureEquipOverlay(overlay, button,
+                owner and owner.slot, button.bag,
+                button.bagSlot, button.link,
+                visible and true or false,
+                "TOOLTIP", 1010, false)
+        end
+    end
 end
 
 function F.GetAltFlyoutButton(index)
@@ -1293,6 +1700,29 @@ function F.GetAltFlyoutButton(index)
     end
     button:SetScript("OnMouseUp", FlyoutButtonClick)
     button:SetScript("OnClick", FlyoutButtonClick)
+    local overlay = F.CreateSecureEquipOverlay(
+        "CharForeverFlyoutEquip" .. index, button, false)
+    overlay:SetScript("OnEnter", function()
+        altBagHideAt = nil
+        local onEnter = button:GetScript("OnEnter")
+        if onEnter then onEnter(button) end
+    end)
+    overlay:SetScript("OnLeave", F.ScheduleAltBagHide)
+    overlay:SetScript("PreClick", function(self, mouseButton)
+        if mouseButton == "LeftButton" and
+            not IsShiftKeyDown() and not IsControlKeyDown() then
+            F.SecureEquipPreClick(self)
+        end
+    end)
+    overlay:SetScript("PostClick", function(self, mouseButton)
+        if mouseButton == "LeftButton" and
+            not IsShiftKeyDown() and not IsControlKeyDown() then
+            F.SecureEquipPostClick(self)
+            F.HideAltBagButton(true)
+        end
+    end)
+    button.secureOverlay = overlay
+    secureFlyoutButtons[index] = overlay
     altFlyoutButtons[index] = button
     return button
 end
@@ -1368,6 +1798,7 @@ function F.ShowAltFlyout(owner)
     flyout:EnableMouse(true)
     flyout:Show()
     flyout:Raise()
+    F.SyncSecureFlyoutButtons(owner, shown)
     return flyout
 end
 
@@ -1476,21 +1907,36 @@ function F.CreateEquipButton(parent, slot, x, y)
     button:SetScript("OnClick", EquipButtonClick)
     local function EquipDragStart(self)
         if IsAltKeyDown() then return end
-        if InCombatLockdown() and not F.IsWeaponSlot(self.slot) then
-            F.Print("You cannot change armor in combat. Weapons only.")
+        if InCombatLockdown() then
+            if F.IsWeaponSlot(self.slot) then
+                F.Print("In combat, Alt+click the weapon " ..
+                    "slot to swap weapons.")
+            else
+                F.Print("You cannot change armor in combat. " ..
+                    "Weapons only.")
+            end
             return
         end
         PickupInventoryItem(self.slot)
     end
     local function EquipReceiveDrag(self)
-        if InCombatLockdown() and not F.IsWeaponSlot(self.slot) then
-            F.Print("You cannot change armor in combat. Weapons only.")
+        if InCombatLockdown() then
+            if F.IsWeaponSlot(self.slot) then
+                F.Print("In combat, Alt+click the weapon " ..
+                    "slot to swap weapons.")
+            else
+                F.Print("You cannot change armor in combat. " ..
+                    "Weapons only.")
+            end
         else
             PickupInventoryItem(self.slot)
         end
     end
     local function EquipEnter(self)
         hoveredEquipButton = self
+        if not InCombatLockdown() then
+            F.SyncSecureWeaponButtons()
+        end
         F.SetSwapArrowsHighlighted(IsAltKeyDown() or IsShiftKeyDown())
         local equipped = GetInventoryItemTexture("player", self.slot)
         local showAlt = IsAltKeyDown()
@@ -1511,6 +1957,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         elseif altFlyout then
             altFlyout:Hide()
             altFlyoutOwner = nil
+            F.HideSecureEquipOverlays(secureFlyoutButtons)
         end
         if flyout then
             GameTooltip:SetOwner(self, "ANCHOR_NONE")
@@ -1686,6 +2133,43 @@ function F.CreateEquipButton(parent, slot, x, y)
         overlay:SetScript("OnLeave", EquipLeave)
         button.secureOverlay = overlay
         secureUseButtons[slot] = overlay
+    end
+    if F.IsWeaponSlot(slot) then
+        -- Secure Alt+click weapon swap overlay: preset
+        -- /equipslot macro for the best bag alternative,
+        -- shown by a [mod:alt] state driver only while
+        -- Alt is held over the open sheet. Plain clicks,
+        -- drag and hover stay on the plain slot below.
+        local overlay = F.CreateSecureEquipOverlay(
+            "CharForeverWeaponSlot" .. slot, button, true)
+        overlay.slot = slot
+        overlay:SetScript("PreClick", function(self, mouseButton)
+            if mouseButton == "LeftButton" and IsAltKeyDown() and
+                not IsShiftKeyDown() and not IsControlKeyDown() then
+                if not self.expectedLink then
+                    F.Print("No items in your bags for this slot.")
+                else
+                    F.SecureEquipPreClick(self)
+                end
+            else
+                EquipButtonClick(self, mouseButton)
+            end
+        end)
+        overlay:SetScript("PostClick", function(self, mouseButton)
+            if mouseButton == "LeftButton" and IsAltKeyDown() and
+                not IsShiftKeyDown() and not IsControlKeyDown() and
+                self.expectedLink then
+                F.SecureEquipPostClick(self)
+                F.HideAltBagButton(true)
+            end
+        end)
+        overlay:SetScript("OnDragStart", EquipDragStart)
+        overlay:SetScript("OnReceiveDrag", EquipReceiveDrag)
+        overlay:SetScript("OnEnter", EquipEnter)
+        overlay:SetScript("OnUpdate", EquipUpdate)
+        overlay:SetScript("OnLeave", EquipLeave)
+        button.weaponOverlay = overlay
+        secureWeaponButtons[slot] = overlay
     end
     return button
 end
@@ -4225,6 +4709,14 @@ function F.EquipSelectedSet()
         return
     end
     local inCombat = InCombatLockdown()
+    if inCombat then
+        -- The pickup swap is partially protected and can
+        -- lock weapons in combat; secure Alt+click on the
+        -- weapon slot is the in-combat swap path.
+        F.Print("Equipment sets cannot be equipped in " ..
+            "combat. Alt+click a weapon slot to swap it.")
+        return
+    end
     local missing = {}
     local function Wanted(slot)
         return set.items and set.items[slot]
@@ -7349,6 +7841,7 @@ function F.CreateMainFrame()
         F.CreateSwapArrow(doll, slot, x + 10, -374, "bottom")
     end
     F.CreateSwapMenu()
+    F.CreateAltFlyout()
 
     -- Centered row under the class/level line, like Forever.
     -- Five 26px buttons with 4px gaps span 146px; anchored by
@@ -7638,6 +8131,12 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         end
         return
     end
+    if event == "BAG_UPDATE" or
+        event == "PLAYER_EQUIPMENT_CHANGED" then
+        if not InCombatLockdown() then
+            F.SyncSecureWeaponButtons()
+        end
+    end
     if frame and frame:IsShown() then
         if event == "PLAYER_EQUIPMENT_CHANGED" then
             F.CloseSwapMenu()
@@ -7732,6 +8231,35 @@ SlashCmdList["CHARFOREVER"] = function(msg)
                         plain:GetTop() or -1))
             else
                 F.Print("use slot " .. slot .. " overlay missing")
+            end
+        end
+        for _, slot in ipairs({ 16, 17, 18 }) do
+            local overlay = secureWeaponButtons[slot]
+            if overlay then
+                F.Print("weapon slot " .. slot ..
+                    " overlay shown=" ..
+                    tostring(overlay:IsShown()) ..
+                    " mouse=" ..
+                    tostring(overlay:IsMouseEnabled()) ..
+                    " alpha=" ..
+                    string.format("%.2f", overlay:GetAlpha()) ..
+                    " alt-type1=" ..
+                    tostring(overlay:GetAttribute("alt-type1")) ..
+                    " macro=" ..
+                    tostring(overlay:GetAttribute(
+                        "alt-macrotext1")) ..
+                    " expected=" ..
+                    tostring(overlay.expectedLink) ..
+                    " locked=" ..
+                    tostring(F.WeaponSwapLocked(slot,
+                        overlay.bag, overlay.bagSlot)) ..
+                    " at " ..
+                    string.format("%.0f,%.0f",
+                        overlay:GetLeft() or -1,
+                        overlay:GetTop() or -1))
+            else
+                F.Print("weapon slot " .. slot ..
+                    " overlay missing")
             end
         end
     elseif msg == "version" then

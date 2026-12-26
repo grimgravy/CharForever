@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.24
+Version: 1.4.25
 
 ## Install
 
@@ -81,10 +81,20 @@ Version: 1.4.24
   item to your bags, Alt-hovering it and clicking the bag
   icon beside the tooltip, or swap it with the slot arrows /
   Alt+click (equips the best bag alternative). Drag items on/off slots, Shift-click to link,
-  Ctrl-click for the dressing room. In combat only weapons
-  (main hand, off hand and ranged) can be clicked, dragged
-  or swapped; armor and tabard changes are blocked with a
-  chat message. The secure use
+  Ctrl-click for the dressing room. In combat, **Alt+click a
+  weapon slot** (main hand, off hand or ranged) swaps in the
+  best bag alternative through a secure `/equipslot` button
+  preset before combat (pressing Alt brings it up even if the
+  sheet was opened during combat; Alt+click again toggles
+  back). A flyout or swap list opened before combat also
+  swaps its clicked weapon in combat; one first opened during
+  combat cannot preset its secure buttons, so use Alt+click
+  on the weapon slot there. Weapon swaps trigger the global
+  cooldown and cannot run during it or while the item is
+  locked — click again a moment later. Dragging, unequipping
+  and equipment sets are blocked in combat (the pickup calls
+  behind them can lock the weapon), as are armor and tabard
+  changes, each with a chat message. The secure use
   buttons are separate overlays positioned over the trinket
   and tabard slots (not children of the window and not anchored to it;
   their position is synced out of combat), so the sheet
@@ -97,9 +107,12 @@ Version: 1.4.24
   until combat ends; and moving, scaling or resetting the
   window in combat leaves the use overlays at the old
   spot until combat ends, when they re-sync. Blizzard
-  equipment sets cannot be created, saved, renamed or
-  deleted in combat either, and titles cannot be changed
-  in combat.
+  equipment sets cannot be created, saved, renamed,
+  deleted or equipped in combat either, and titles cannot
+  be changed in combat. Moving the window in combat leaves
+  the weapon-swap overlays at the old spot until combat
+  ends, and a flyout/list synced before combat leaves its
+  invisible secure overlays clickable until combat ends.
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
   GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
@@ -480,3 +493,19 @@ the list (Alt+click a list item equips it).
   `EquipItemByName` call that equipped nothing in combat
   and ended at "Could not equip that weapon in combat."
   Armor and tabard changes in combat stay blocked.
+
+- 1.4.25: weapon swap in combat actually fixed. The
+  1.4.24 pickup swap called the partially protected
+  `PickupInventoryItem` from addon code, which does not
+  equip in combat and can lock the bag item, so it still
+  ended at "Could not equip that weapon in combat." Now
+  Alt+click on a weapon slot runs a preset secure
+  `/equipslot` macro (best bag alternative, refreshed out
+  of combat, shown by a `[mod:alt]` state driver), and
+  flyout/swap-list icons opened before combat carry the
+  same secure macro. Plain clicks that cannot equip in
+  combat, dragging, unequipping and set equips in combat
+  are blocked with guidance instead of the locking pickup
+  path; locked/global-cooldown refusals are reported so
+  you can click again. `/charforever debug` shows the
+  weapon overlays, their macro and lock state.
