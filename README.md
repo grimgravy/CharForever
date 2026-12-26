@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.29
+Version: 1.4.30
 
 ## Install
 
@@ -46,7 +46,11 @@ Version: 1.4.29
   of the left column, left side of the right column, above the
   weapons) open a dark/gold list of equippable bag items for
   that slot, icon + quality-colored name, scrollable; plain
-  **left-click** an item to equip it. Works on empty slots too.
+  or **Alt+left-click** an item to equip it. Works on empty
+  slots too. **Alt+left-click** any equipment slot opens the
+  same list, with a **Place In Bags** button under it to
+  remove the equipped item into your bags, like the original
+  character panel.
   Click elsewhere or press Esc to close. In combat only weapon
   swaps are allowed: weapon lists are preset out of combat
   automatically, so a list first opened during combat (any
@@ -67,22 +71,28 @@ Version: 1.4.29
   shows the comparison tooltip (the item on your cursor, or the
   best alternative for that slot from your bags) with the stat
   change versus the equipped item (green arrow, like the default
-  sheet). **Alt has no function** on the paperdoll, like stock:
-  Alt clicks/hover do nothing, and combined modifiers (for
-  example Alt+Shift) do nothing instead of falling through to
-  pickup. The swap-list rows follow the bag-item matrix: plain
-  left-click equips, Shift+left links, Ctrl+left dresses up.
-  Unequip by dragging the item to your bags. Dragging,
+  sheet), and **Alt+left-click** a slot to swap the item or
+  remove it with **Place In Bags**, like the original character
+  panel (CharForever only; BagForever has no Alt function).
+  Combined modifiers (for example Alt+Shift) do nothing instead
+  of falling through to pickup. The swap-list rows follow the
+  bag-item matrix: plain or Alt left-click equips, Shift+left
+  links, Ctrl+left dresses up. Unequip with Place In Bags or by
+  dragging the item to your bags. Dragging,
   unequipping and equipment sets are blocked in combat (the
   pickup calls behind them can lock the weapon), as are armor
   and tabard changes, each with a chat message.
-- Weapon swap in combat: plain **left-click a weapon slot**
+- Weapon swap in combat: plain or **Alt+left-click a weapon
+  slot**
   (main hand, off hand or ranged) swaps in the best bag
   alternative through a secure `/equipslot [combat]` button
   preset out of combat; plain-click again toggles back. The
   button stays armed (faded) while the sheet is closed, so
   opening the sheet during combat — in any form, e.g. bear —
-  and left-clicking the weapon slot works, no modifier needed.
+  and left-clicking or Alt+left-clicking the weapon slot works.
+  Out of combat Alt+left-click on a weapon slot opens the
+  swap/remove list instead; removing a weapon in combat is
+  blocked with a chat message (swap it instead).
   Out of combat plain click/drag on the weapon slot is stock
   pickup, and Shift/Ctrl clicks link / dress up / socket as
   above, in combat too. If you hovered the slot's spot while
@@ -549,3 +559,17 @@ Version: 1.4.29
   the best weapon per slot is found in one bag scan, and
   opening selects/refreshes once. Weapon swap in combat
   and stock shortcuts unchanged.
+
+- 1.4.30: Alt swap/remove restored on the paperdoll, like
+  the original character panel (Alan): Alt+left-click any
+  equipment slot opens its swap list, with a "Place In
+  Bags" button under the list to remove the equipped item
+  into the bags (disabled on empty slots; bags-full and
+  locked items are reported and the item stays equipped).
+  Alt+left-click a swap-list row equips that item. In
+  combat Alt+left-click on a weapon slot swaps the best
+  bag alternative through the preset secure button, same
+  as plain left-click; removing gear in combat stays
+  blocked with a chat message. CharForever only --
+  BagForever keeps its stock bag shortcuts with no Alt
+  function. All other shortcuts unchanged.

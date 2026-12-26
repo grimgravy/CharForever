@@ -1,10 +1,10 @@
--- CharForever 1.4.29
+-- CharForever 1.4.30
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.29"
+local VERSION = "1.4.30"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -45,6 +45,7 @@ local lastCursorX = 0
 local originalToggleCharacter
 local pendingShowTab
 local dollFrame, swapMenu, swapCatcher, swapTitle, swapEmpty
+local swapPlaceButton
 local swapRows, swapScroll, swapChild
 local swapSlot
 local swapArrows = {}
@@ -238,11 +239,13 @@ function F.SyncSecureUseButtons()
             button:SetFrameStrata("MEDIUM")
             button:SetFrameLevel(1000)
             button:SetAttribute("type1", nil)
+            button:SetAttribute("alt-type1", ATTRIBUTE_NOOP or "")
             button:SetAttribute("type2", "item")
             -- Plain right-click only uses the item, like
             -- stock: Shift+right-click opens gem socketing
-            -- in PreClick (see EquipButtonClick), and Alt/
-            -- Ctrl have no stock paperdoll function.
+            -- and Alt+left-click opens the swap/remove list
+            -- in PreClick (see EquipButtonClick); Ctrl has
+            -- no right-click function.
             -- Without these noops the secure handler would
             -- fall back to type2 and use the trinket/tabard
             -- on any modified right-click instead.
@@ -298,18 +301,32 @@ function F.IsWeaponSlot(slot)
     return slot and slot >= 16 and slot <= 18
 end
 
--- Stock 3.3.5 paperdoll modifier matrix (1.4.29): plain
--- left click picks up / drops, plain right click uses a
--- trinket/tabard, Shift+left links in chat, Ctrl+left
--- opens the dressing room, Shift+right sockets gems, and
--- holding Shift compares. Alt has no stock function on
--- the paperdoll, so Alt combinations do nothing here.
--- The one addon addition is plain left click on a swap
--- list row (and, in combat only, on a weapon slot) to
--- equip/swap, through a preset secure overlay.
+-- Paperdoll modifier matrix (1.4.30): plain left click
+-- picks up / drops, plain right click uses a trinket/
+-- tabard, Shift+left links in chat, Ctrl+left opens the
+-- dressing room, Shift+right sockets gems, holding Shift
+-- compares, and Alt+left click (like the original
+-- character panel) opens the swap list for that slot,
+-- whose "Place In Bags" button removes the item. In
+-- combat Alt+left click on a weapon slot swaps the best
+-- bag alternative through the preset secure overlay
+-- instead (alt-type1 macro), and Alt+left click on a
+-- swap-list row equips that row. Combined modifiers
+-- (Alt+Shift, Alt+Ctrl...) still do nothing.
 function F.IsPlainLeftClick(mouseButton)
     return mouseButton == "LeftButton" and
         not IsAltKeyDown() and not IsShiftKeyDown() and
+        not IsControlKeyDown()
+end
+
+-- Alan (1.4.30): like the original character panel,
+-- Alt+left-click an equipped item to swap it or remove
+-- it. CharForever only -- BagForever keeps the stock bag
+-- matrix with no Alt function. Exact Alt only: Alt+Shift
+-- and Alt+Ctrl still do nothing.
+function F.IsAltLeftClick(mouseButton)
+    return mouseButton == "LeftButton" and
+        IsAltKeyDown() and not IsShiftKeyDown() and
         not IsControlKeyDown()
 end
 
@@ -578,8 +595,8 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
 end
 
 -- Wrap an armed overlay's PreClick with a secure snippet
--- that arms the macro only for the exact stock plain
--- left click it exists for, and no-ops every other click
+-- that arms the macro only for the plain / Alt left
+-- clicks it exists for, and no-ops every other click
 -- (sheet closed, list closed/scrolled/changed, out of
 -- combat on a weapon slot), so an armed faded overlay can
 -- never swap a weapon from behind a closed sheet/list.
@@ -601,8 +618,11 @@ function F.WrapSecureEquipPreClick(overlay, rowSlot)
                 row and row:GetAttribute("cflink") ==
                 self:GetAttribute("cfexpectedlink") then
                 self:SetAttribute("type1", "macro")
+                self:SetAttribute("alt-type1", "macro")
             else
                 self:SetAttribute("type1",
+                    self:GetAttribute("cfnoop"))
+                self:SetAttribute("alt-type1",
                     self:GetAttribute("cfnoop"))
             end
         ]])
@@ -615,8 +635,11 @@ function F.WrapSecureEquipPreClick(overlay, rowSlot)
                 self:GetAttribute("state-cfcombat") ==
                 "show" then
                 self:SetAttribute("type1", "macro")
+                self:SetAttribute("alt-type1", "macro")
             else
                 self:SetAttribute("type1",
+                    self:GetAttribute("cfnoop"))
+                self:SetAttribute("alt-type1",
                     self:GetAttribute("cfnoop"))
             end
         ]])
@@ -666,16 +689,20 @@ function F.SyncSecureEquipOverlay(overlay, plain, slot, bag,
     if bag and bagSlot and slot then
         local macro = F.SecureEquipMacro(slot, bag, bagSlot,
             combatOnly)
-        -- Plain left click only equips/swaps, on weapon
-        -- slots and swap-list rows alike; every modified
-        -- left click stays noop (Shift links, Ctrl dress
-        -- up, Alt does nothing), forwarded in PreClick.
+        -- Plain and Alt left click equip/swap, on weapon
+        -- slots and swap-list rows alike; Shift/Ctrl left
+        -- clicks stay noop (Shift links, Ctrl dress up),
+        -- forwarded in PreClick. On a weapon slot the
+        -- macro is [combat]-only, so Alt+left out of
+        -- combat opens the swap/remove list in PreClick
+        -- and the macro no-ops; in combat Alt+left swaps.
         -- The wrapped secure PreClick snippet re-arms or
-        -- no-ops type1 per click (sheet/list/combat).
+        -- no-ops type1/alt-type1 per click (sheet/list/
+        -- combat).
         overlay:SetAttribute("type1", "macro")
         overlay:SetAttribute("macrotext1", macro)
-        overlay:SetAttribute("alt-type1", noop)
-        overlay:SetAttribute("alt-macrotext1", "")
+        overlay:SetAttribute("alt-type1", "macro")
+        overlay:SetAttribute("alt-macrotext1", macro)
     else
         overlay:SetAttribute("type1", noop)
         overlay:SetAttribute("alt-type1", noop)
@@ -931,14 +958,15 @@ end
 
 function F.EquipClick(button, mouseButton)
     local slot = button.slot
-    -- Stock 3.3.5 paperdoll matrix, exact modifiers:
-    -- Shift+right-click sockets gems, Shift+left-click
-    -- links in chat, Ctrl+left-click opens the dressing
-    -- room, plain left click picks up / drops the item,
-    -- plain right click uses a trinket/tabard (secure
-    -- overlay) and does nothing on other slots. Alt has
-    -- no stock function here, and combined modifiers do
-    -- nothing instead of falling through to pickup.
+    -- Paperdoll matrix, exact modifiers: Shift+right-
+    -- click sockets gems, Shift+left-click links in chat,
+    -- Ctrl+left-click opens the dressing room, Alt+left-
+    -- click opens the swap/remove list (like the original
+    -- character panel), plain left click picks up / drops
+    -- the item, plain right click uses a trinket/tabard
+    -- (secure overlay) and does nothing on other slots.
+    -- Combined modifiers do nothing instead of falling
+    -- through to pickup.
     if mouseButton == "RightButton" and IsShiftKeyDown() and
         not IsAltKeyDown() and not IsControlKeyDown() then
         -- SocketInventoryItem is the 3.3.5 API; an item
@@ -976,6 +1004,29 @@ function F.EquipClick(button, mouseButton)
         local link = GetInventoryItemLink("player", slot)
         if link then
             DressUpItemLink(link)
+        end
+        return
+    end
+    if F.IsAltLeftClick(mouseButton) then
+        -- Swap or remove, like the original panel: open
+        -- this slot's list (bag alternatives to equip,
+        -- plus "Place In Bags" to remove the item). A
+        -- weapon slot in combat never reaches here when
+        -- its secure overlay is armed -- Alt+left there
+        -- swaps the best alternative directly -- so this
+        -- is also the fallback list when that overlay was
+        -- hidden over the slot. Anchor on the plain slot
+        -- even when the click came through an overlay.
+        if InCombatLockdown() and not F.IsWeaponSlot(slot) then
+            F.Print("You cannot change armor in combat. " ..
+                "Weapons only.")
+            return
+        end
+        local anchor = button.plainButton or button
+        local side = button.swapSide or anchor.swapSide or
+            "bottom"
+        if F.OpenSwapMenu then
+            F.OpenSwapMenu(slot, anchor, side)
         end
         return
     end
@@ -1087,8 +1138,8 @@ end
 
 function F.EquipBagItem(bag, bagSlot, slot, link)
     if not slot then return false end
-    -- Callers pass plain left clicks only (Shift links,
-    -- Ctrl dresses up, Alt does nothing); see swap rows.
+    -- Callers pass plain or Alt left clicks only (Shift
+    -- links, Ctrl dresses up); see swap rows.
     if InCombatLockdown() and not F.IsWeaponSlot(slot) then
         F.Print("You cannot change armor in combat. Weapons only.")
         return false
@@ -1108,8 +1159,9 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
         -- closed), so say how to re-arm it.
         F.Print("That weapon is not armed in this list: " ..
             "scroll to the top, tap Shift, then " ..
-            "left-click it again, or left-click the " ..
-            "weapon slot to swap the best alternative.")
+            "left-click it again, or left-click / " ..
+            "Alt+left-click the weapon slot to swap the " ..
+            "best alternative.")
         F.CloseSwapMenu()
         return false
     end
@@ -1159,10 +1211,10 @@ function F.GetSwapRow(index)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row:RegisterForClicks("AnyUp")
     row:SetScript("OnClick", function(self, mouseButton)
-        -- Bag-item matrix, exact modifiers: plain left
-        -- click equips into the swap slot, Shift+left
-        -- links, Ctrl+left dresses up, Alt/right/other
-        -- clicks do nothing.
+        -- Bag-item matrix, exact modifiers: plain or Alt
+        -- left click equips into the swap slot, Shift+left
+        -- links, Ctrl+left dresses up, right/other clicks
+        -- do nothing.
         if mouseButton ~= "LeftButton" then return end
         if IsShiftKeyDown() and not IsAltKeyDown() and
             not IsControlKeyDown() then
@@ -1174,7 +1226,8 @@ function F.GetSwapRow(index)
             if self.link then DressUpItemLink(self.link) end
             return
         end
-        if not F.IsPlainLeftClick(mouseButton) then return end
+        if not (F.IsPlainLeftClick(mouseButton) or
+            F.IsAltLeftClick(mouseButton)) then return end
         F.EquipBagItem(self.bag, self.bagSlot, swapSlot, self.link)
     end)
     -- Secure overlay preset when the list is opened out
@@ -1190,7 +1243,8 @@ function F.GetSwapRow(index)
         GameTooltip:Hide()
     end)
     overlay:SetScript("PreClick", function(self, mouseButton)
-        if F.IsPlainLeftClick(mouseButton) then
+        if F.IsPlainLeftClick(mouseButton) or
+            F.IsAltLeftClick(mouseButton) then
             F.SecureEquipPreClick(self)
         elseif mouseButton == "LeftButton" and row.link then
             -- Modified clicks are secure noops; forward the
@@ -1206,7 +1260,8 @@ function F.GetSwapRow(index)
         end
     end)
     overlay:SetScript("PostClick", function(self, mouseButton)
-        if F.IsPlainLeftClick(mouseButton) then
+        if F.IsPlainLeftClick(mouseButton) or
+            F.IsAltLeftClick(mouseButton) then
             F.SecureEquipPostClick(self)
             F.CloseSwapMenu()
         end
@@ -1262,10 +1317,100 @@ function F.CreateSwapMenu()
     swapEmpty:SetJustifyH("LEFT")
     swapEmpty:SetText("No items in your bags for this slot.")
 
+    -- "Place In Bags" (1.4.30): the remove half of the
+    -- original panel's Alt+click swap/remove. Alt+left-
+    -- click a slot (or its swap arrow) opens this list;
+    -- this button unequips the item into the bags.
+    swapPlaceButton = CreateFrame("Button", nil, swapMenu)
+    swapPlaceButton:SetHeight(26)
+    swapPlaceButton:SetPoint("BOTTOMLEFT", 6, 6)
+    swapPlaceButton:SetPoint("BOTTOMRIGHT", -28, 6)
+    swapPlaceButton:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 8,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    swapPlaceButton:SetBackdropColor(0.09, 0.06, 0.04, 1)
+    swapPlaceButton:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    swapPlaceButton.icon = swapPlaceButton:CreateTexture(nil,
+        "ARTWORK")
+    swapPlaceButton.icon:SetWidth(18)
+    swapPlaceButton.icon:SetHeight(18)
+    swapPlaceButton.icon:SetPoint("LEFT", 6, 0)
+    swapPlaceButton.icon:SetTexture(
+        "Interface\\Icons\\INV_Misc_Bag_08")
+    swapPlaceButton.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    swapPlaceButton.label = swapPlaceButton:CreateFontString(
+        nil, "OVERLAY", "GameFontNormal")
+    swapPlaceButton.label:SetPoint("CENTER", 10, 0)
+    swapPlaceButton.label:SetText("Place In Bags")
+    swapPlaceButton.label:SetTextColor(1, 0.82, 0.25)
+    local placeHighlight = swapPlaceButton:CreateTexture(nil,
+        "HIGHLIGHT")
+    placeHighlight:SetAllPoints(swapPlaceButton)
+    placeHighlight:SetTexture(
+        "Interface\\Buttons\\ButtonHilight-Square")
+    placeHighlight:SetBlendMode("ADD")
+    swapPlaceButton:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Place In Bags")
+        GameTooltip:AddLine(
+            "Remove the equipped item into your bags.",
+            0.5, 0.5, 0.5)
+        GameTooltip:Show()
+    end)
+    swapPlaceButton:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+    swapPlaceButton:SetScript("OnClick", function()
+        local slot = swapSlot
+        if not slot then return end
+        if not GetInventoryItemLink("player", slot) then
+            F.Print("Nothing equipped in that slot.")
+            return
+        end
+        if InCombatLockdown() then
+            -- PickupInventoryItem from addon code in
+            -- combat does not unequip and can lock the
+            -- item; weapons swap with Alt+left-click on
+            -- the weapon slot instead.
+            if F.IsWeaponSlot(slot) then
+                F.Print("You cannot remove a weapon in " ..
+                    "combat. Alt+left-click the weapon " ..
+                    "slot to swap it.")
+            else
+                F.Print("You cannot remove armor in combat. " ..
+                    "Weapons only.")
+            end
+            return
+        end
+        if CursorHasItem() then
+            F.Print("Put down what you are holding first.")
+            return
+        end
+        PickupInventoryItem(slot)
+        if not CursorHasItem() then
+            F.Print("That item is locked; try again in " ..
+                "a moment.")
+            return
+        end
+        if not F.PutCursorItemInBags() then
+            -- Bags full: ClearCursor returns the item to
+            -- the slot it came from.
+            ClearCursor()
+            F.Print("Your bags are full.")
+            return
+        end
+        F.CloseSwapMenu()
+        F.RefreshEquipment()
+        if F.RefreshModel then F.RefreshModel() end
+    end)
+
     swapScroll = CreateFrame("ScrollFrame", "CharForeverSwapScroll",
         swapMenu, "UIPanelScrollFrameTemplate")
     swapScroll:SetPoint("TOPLEFT", 6, -28)
-    swapScroll:SetPoint("BOTTOMRIGHT", -28, 6)
+    swapScroll:SetPoint("BOTTOMRIGHT", -28, 38)
     swapChild = CreateFrame("Frame", nil, swapScroll)
     swapChild:SetWidth(238)
     swapChild:SetHeight(30)
@@ -1332,7 +1477,8 @@ function F.CreateSwapMenu()
                         swapSlot == slot) then
                         return
                     end
-                    if F.IsPlainLeftClick(mouseButton) then
+                    if F.IsPlainLeftClick(mouseButton) or
+                        F.IsAltLeftClick(mouseButton) then
                         if RowMatches() then
                             F.SecureEquipPreClick(self)
                         elseif row.link then
@@ -1354,7 +1500,8 @@ function F.CreateSwapMenu()
                 end)
             overlay:SetScript("PostClick",
                 function(self, mouseButton)
-                    if F.IsPlainLeftClick(mouseButton) and
+                    if (F.IsPlainLeftClick(mouseButton) or
+                        F.IsAltLeftClick(mouseButton)) and
                         RowMatches() then
                         F.SecureEquipPostClick(self)
                         F.CloseSwapMenu()
@@ -1544,8 +1691,21 @@ function F.OpenSwapMenu(slot, anchor, side)
 
     swapTitle:SetText((SLOT_NAMES[slot] or "Slot") .. " (" ..
         #items .. ")")
+    if swapPlaceButton then
+        local equipped = GetInventoryItemLink("player", slot)
+        if equipped then
+            swapPlaceButton:Enable()
+            swapPlaceButton:SetAlpha(1)
+            swapPlaceButton.label:SetTextColor(1, 0.82, 0.25)
+        else
+            swapPlaceButton:Disable()
+            swapPlaceButton:SetAlpha(0.45)
+            swapPlaceButton.label:SetTextColor(0.6, 0.6, 0.6)
+        end
+    end
     local visible = math.min(#items, 10)
-    swapMenu:SetHeight(38 + math.max(visible, 1) * 31)
+    -- +32 for the "Place In Bags" button under the list.
+    swapMenu:SetHeight(70 + math.max(visible, 1) * 31)
     if #items == 0 then
         swapEmpty:Show()
         swapScroll:Hide()
@@ -1948,15 +2108,16 @@ function F.CreateEquipButton(parent, slot, x, y)
     button:SetScript("OnClick", EquipButtonClick)
     local function EquipDragStart(self)
         -- Drag pickup is plain left only, like stock;
-        -- Shift/Ctrl are click actions, Alt does nothing.
+        -- Shift/Ctrl/Alt are click actions, not drags.
         if IsAltKeyDown() or IsShiftKeyDown() or
             IsControlKeyDown() then
             return
         end
         if InCombatLockdown() then
             if F.IsWeaponSlot(self.slot) then
-                F.Print("In combat, plain-click the weapon " ..
-                    "slot to swap weapons.")
+                F.Print("In combat, left-click or " ..
+                    "Alt+left-click the weapon slot to " ..
+                    "swap weapons.")
             else
                 F.Print("You cannot change armor in combat. " ..
                     "Weapons only.")
@@ -1968,8 +2129,9 @@ function F.CreateEquipButton(parent, slot, x, y)
     local function EquipReceiveDrag(self)
         if InCombatLockdown() then
             if F.IsWeaponSlot(self.slot) then
-                F.Print("In combat, plain-click the weapon " ..
-                    "slot to swap weapons.")
+                F.Print("In combat, left-click or " ..
+                    "Alt+left-click the weapon slot to " ..
+                    "swap weapons.")
             else
                 F.Print("You cannot change armor in combat. " ..
                     "Weapons only.")
@@ -2006,13 +2168,16 @@ function F.CreateEquipButton(parent, slot, x, y)
                 "Shift+right-click to socket gems",
                 0.5, 0.5, 0.5)
             GameTooltip:AddLine(
+                "Alt+left-click to swap or place in bags",
+                0.5, 0.5, 0.5)
+            GameTooltip:AddLine(
                 "Drag to your bags to unequip; click the " ..
                 "swap arrow to swap", 0.5, 0.5, 0.5)
         else
             GameTooltip:SetText(SLOT_NAMES[self.slot] or "Empty")
             GameTooltip:AddLine(
-                "Click the swap arrow to equip from your bags",
-                0.5, 0.5, 0.5)
+                "Alt+left-click or the swap arrow to equip " ..
+                "from your bags", 0.5, 0.5, 0.5)
         end
         GameTooltip:Show()
         -- Shift-only hover comparison, like the default
@@ -2082,14 +2247,16 @@ function F.CreateEquipButton(parent, slot, x, y)
         local overlay = CreateFrame("Button",
             "CharForeverUseSlot" .. slot, UIParent,
             "SecureActionButtonTemplate")
+        local noop = ATTRIBUTE_NOOP or ""
         overlay:SetAttribute("type1", nil)
+        overlay:SetAttribute("alt-type1", noop)
         overlay:SetAttribute("type2", "item")
         -- Plain right-click only uses the item:
-        -- Shift+right-click sockets gems in PreClick, and
+        -- Shift+right-click sockets gems and Alt+left-
+        -- click opens the swap/remove list in PreClick;
         -- Alt/Ctrl right-clicks do nothing. The modifier
         -- type2 noops stop the secure handler falling
         -- back to type2 and using the trinket/tabard.
-        local noop = ATTRIBUTE_NOOP or ""
         overlay:SetAttribute("shift-type2", noop)
         overlay:SetAttribute("alt-type2", noop)
         overlay:SetAttribute("ctrl-type2", noop)
@@ -2130,18 +2297,20 @@ function F.CreateEquipButton(parent, slot, x, y)
         secureUseButtons[slot] = overlay
     end
     if F.IsWeaponSlot(slot) then
-        -- Armed secure plain-click weapon swap overlay:
-        -- preset /equipslot [combat] macro for the best
-        -- bag alternative. It stays shown/mouse-armed
-        -- faded while the sheet is closed, so opening the
-        -- sheet during combat (any form, e.g. bear) needs
-        -- no protected show/mouse change; secure enter/
-        -- state/click snippets keep it from eating or
-        -- acting on clicks behind the closed sheet. Out
-        -- of combat plain click/drag pickup, Shift link,
-        -- Ctrl dressing room and Shift+right socket
-        -- forward here in PreClick (macro is [combat]
-        -- only); in combat plain left swaps.
+        -- Armed secure weapon swap overlay: preset
+        -- /equipslot [combat] macro for the best bag
+        -- alternative, on plain and Alt left click. It
+        -- stays shown/mouse-armed faded while the sheet
+        -- is closed, so opening the sheet during combat
+        -- (any form, e.g. bear) needs no protected show/
+        -- mouse change; secure enter/state/click snippets
+        -- keep it from eating or acting on clicks behind
+        -- the closed sheet. Out of combat plain click/
+        -- drag pickup, Shift link, Ctrl dressing room,
+        -- Shift+right socket and Alt+left swap/remove
+        -- list forward here in PreClick (macro is
+        -- [combat] only); in combat plain or Alt left
+        -- swaps the best alternative.
         local overlay = F.CreateSecureEquipOverlay(
             "CharForeverWeaponSlot" .. slot, button, true)
         overlay.slot = slot
@@ -2150,7 +2319,8 @@ function F.CreateEquipButton(parent, slot, x, y)
             if not (frame and frame:IsShown()) then
                 return
             end
-            if F.IsPlainLeftClick(mouseButton) and
+            if (F.IsPlainLeftClick(mouseButton) or
+                F.IsAltLeftClick(mouseButton)) and
                 InCombatLockdown() then
                 if not self.expectedLink then
                     F.Print("No items in your bags for this slot.")
@@ -2162,7 +2332,8 @@ function F.CreateEquipButton(parent, slot, x, y)
             end
         end)
         overlay:SetScript("PostClick", function(self, mouseButton)
-            if F.IsPlainLeftClick(mouseButton) and
+            if (F.IsPlainLeftClick(mouseButton) or
+                F.IsAltLeftClick(mouseButton)) and
                 InCombatLockdown() and self.expectedLink and
                 frame and frame:IsShown() then
                 F.SecureEquipPostClick(self)
