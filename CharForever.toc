@@ -2,7 +2,7 @@
 ## Title: CharForever
 ## Notes: Character sheet in WoW Forever style for 3.3.5a
 ## Author: DesconCore
-## Version: 1.4.40
+## Version: 1.4.41
 ## SavedVariables: CharForeverDB
 ## OptionalDeps: GearScore, GearScoreLite, GearScore2
 

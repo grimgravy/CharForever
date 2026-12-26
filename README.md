@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.40
+Version: 1.4.41
 
 ## Install
 
@@ -201,23 +201,27 @@ Version: 1.4.40
   mouse/hit rect out of combat) instead of floating
   clickable over the currency list, and the panel is fully
   opaque like the Reputation view.
-- Pets & Mounts tab with separate **Pets** and **Mounts**
-  sections (toggle buttons with icons and counts at the top;
-  the last section used is remembered). Each section has a
-  visual preview above its icon grid: a 3D model of the
-  selected companion/mount when the client can show one
-  (drag the visual to rotate it; big icon as fallback), its
-  name and Active status, and **Summon**/**Dismiss** plus
-  **Random Pet** / **Random Mount** for the current section.
-  Hovering a grid icon previews it, clicking summons or
-  dismisses it (summoned one highlighted green, selected one
-  gold; companions can be summoned and dismissed in combat,
-  including with **Random Pet**; mounts keep the combat,
-  flying and indoors restrictions), and dragging an icon
-  puts it on an action bar. The header shows companion/mount
-  counts and your active hunter/warlock pet (family, level,
-  happiness, health, armor and damage, like the original pet
-  paperdoll) when you have one out.
+- Pets & Mounts tab in the retail / WoW Forever
+  **Collections** style: a full-width view covering the
+  paperdoll, with **Pets** and **Mounts** tabs (icons and
+  collected counts; the last tab used is remembered), a
+  **Search** box filtering by name, and an icon grid of the
+  companions/mounts you have learned on the left. On the
+  right is a large 3D preview of the selected one (drag the
+  visual to rotate it; big icon as fallback), its name and
+  Active status, companion/mount counts and your active
+  hunter/warlock pet (family, level, happiness, health,
+  armor and damage, like the original pet paperdoll) when
+  you have one out, plus **Summon**/**Dismiss** and
+  **Random Pet** / **Random Mount** for the current tab.
+  Hovering a grid icon previews it; summoning is click-only
+  (clicking a grid icon, **Summon** or **Random** -- search,
+  tab switches and hover never summon). The summoned one is
+  highlighted green, the selected one gold; companions can
+  be summoned and dismissed in combat, including with
+  **Random Pet**; mounts keep the combat, flying and
+  indoors restrictions. Dragging an icon puts it on an
+  action bar.
 - Equipment Sets tab with an "Equipment Sets" title bar and set
   icons on top, like Forever. **+ New Set** opens a popup like
   the Blizzard Gear Manager: set name (16 characters max), a
@@ -773,3 +777,13 @@ Version: 1.4.40
   of combat, and the Alt flyout on hover is the original
   panel's display-only behavior. See the "Stock behavior
   only, no automation" note above.
+
+- 1.4.41: Pets & Mounts redesigned as a retail / WoW
+  Forever Collections view (Alan: "tem como por nesse
+  estilo"): full-width panel covering the paperdoll,
+  Pets/Mounts tabs with collected counts, name search,
+  6-wide icon grid of learned companions/mounts, large
+  3D preview with name/status/summary and
+  Summon/Dismiss + Random buttons. Summoning stays
+  click-only; hover, search and tab switches only
+  preview/filter.

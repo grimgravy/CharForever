@@ -1,10 +1,21 @@
--- CharForever 1.4.40
+-- CharForever 1.4.41
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.40"
+local VERSION = "1.4.41"
+-- 1.4.41 (Alan: Pets/Mounts "tem como por nesse
+-- estilo" -- retail / WoW Forever Collections): the
+-- Pets & Mounts tab is now a full-width Collections
+-- view covering the paperdoll like Skills/Reputation/
+-- Currency: Pets and Mounts tabs with collected counts,
+-- a name search box and a 6-wide icon grid of learned
+-- companions/mounts on the left, large 3D preview with
+-- name/status/summary and Summon/Dismiss + Random on
+-- the right. Summoning stays click-only (grid icon,
+-- Summon or Random); hover, search and tab switches
+-- only change the preview/filter, nothing automated.
 -- 1.4.40 (Alan: "deixe tudo original do jogo para o jogo
 -- nao identificar como bot" -- keep everything stock so
 -- the game does not flag it as a bot): full automation
@@ -235,14 +246,15 @@ end
 -- leaves the overlays at the old spot until combat ends
 -- (they re-sync on PLAYER_REGEN_ENABLED).
 function F.SyncSecureUseButtons()
-    -- The full-width Reputation, Skills and Currency views
+    -- The full-width Reputation, Skills, Currency and Pets views
     -- cover the paperdoll, so the trinket/tabard overlays
     -- fade out (and, out of combat, lose mouse/hit rect)
     -- while any is open instead of floating clickable over
     -- the list.
     local dollCovered = (currentTab == "reputation" or
         currentTab == "skills" or
-        currentTab == "currency") and F.GetDB().sidePanelOpen
+        currentTab == "currency" or
+        currentTab == "pets") and F.GetDB().sidePanelOpen
     local open = frame and frame:IsShown() and not dollCovered
     local lockdown = InCombatLockdown()
     for _, button in pairs(secureUseButtons) do
@@ -1025,7 +1037,8 @@ function F.SyncSecureWeaponButtons()
     if InCombatLockdown() then return end
     local dollCovered = (currentTab == "reputation" or
         currentTab == "skills" or
-        currentTab == "currency") and F.GetDB().sidePanelOpen
+        currentTab == "currency" or
+        currentTab == "pets") and F.GetDB().sidePanelOpen
     local open = frame and frame:IsShown() and not dollCovered
     local signature = F.WeaponPresetSignature()
     if signature == F.weaponPresetSignature and
@@ -2585,7 +2598,8 @@ function F.FlyoutDollVisible()
     end
     local covered = (currentTab == "reputation" or
         currentTab == "skills" or
-        currentTab == "currency") and F.GetDB().sidePanelOpen
+        currentTab == "currency" or
+        currentTab == "pets") and F.GetDB().sidePanelOpen
     return not covered
 end
 
@@ -6095,7 +6109,7 @@ function F.RefreshAll()
     end
 end
 
--- The full-width Reputation, Skills and Currency views
+-- The full-width Reputation, Skills, Currency and Pets views
 -- replace the paperdoll: hide the doll (model, equipment
 -- slots, swap arrows) and the model button row while any
 -- is open,
@@ -6108,7 +6122,8 @@ end
 function F.UpdatePaperdollVisibility()
     local covered = (currentTab == "reputation" or
         currentTab == "skills" or
-        currentTab == "currency") and F.GetDB().sidePanelOpen
+        currentTab == "currency" or
+        currentTab == "pets") and F.GetDB().sidePanelOpen
     if dollFrame then
         if covered then dollFrame:Hide() else dollFrame:Show() end
     end
@@ -6133,7 +6148,7 @@ function F.SelectTab(tab, keepSidePanel)
         end
     end
     if tab == "reputation" or tab == "skills" or
-        tab == "currency" then
+        tab == "currency" or tab == "pets" then
         if F.CloseSwapMenu then F.CloseSwapMenu() end
     end
     for key, panel in pairs(panels) do
@@ -7294,11 +7309,15 @@ end
 -- (professions, secondary skills, weapon skills, class skills
 -- and languages) in the reference layout: grouped list with
 -- rank pills on the left, selected skill detail on the
--- right. Pets & Mounts are separate sections (toggle at
--- the top of the tab), each with a visual preview of the
--- selected companion/mount above its icon grid: click an
--- icon to summon/dismiss, drag to put it on an action bar.
--- All 3.3.5 APIs are guarded.
+-- right. Pets & Mounts is a full-width Collections view
+-- in the retail / WoW Forever style (1.4.41): Pets and
+-- Mounts tabs with counts and a name search over an icon
+-- grid on the left, a large 3D preview of the selected
+-- companion/mount on the right. Hovering previews only;
+-- summoning/dismissing happens only on a click (grid
+-- icon, Summon/Dismiss or Random button), never from
+-- search, tab switches, hover or timers. Drag an icon to
+-- put it on an action bar. All 3.3.5 APIs are guarded.
 
 local skillRows = {}
 local skillsChild
@@ -8122,7 +8141,7 @@ end
 function F.GetPetHeader(index)
     if petHeaders[index] then return petHeaders[index] end
     local header = CreateFrame("Frame", nil, petsChild)
-    header:SetWidth(212)
+    header:SetWidth(362)
     header:SetHeight(24)
     header.bg = header:CreateTexture(nil, "BACKGROUND")
     header.bg:SetAllPoints(header)
@@ -8135,7 +8154,7 @@ function F.GetPetHeader(index)
     header.label = header:CreateFontString(nil, "OVERLAY",
         "GameFontNormal")
     header.label:SetPoint("LEFT", header, "LEFT", 30, 0)
-    header.label:SetWidth(176)
+    header.label:SetWidth(326)
     header.label:SetJustifyH("LEFT")
     header.label:SetTextColor(1, 0.82, 0.25)
     petHeaders[index] = header
@@ -8145,8 +8164,8 @@ end
 function F.GetPetButton(index)
     if petButtons[index] then return petButtons[index] end
     local button = CreateFrame("Button", nil, petsChild)
-    button:SetWidth(50)
-    button:SetHeight(60)
+    button:SetWidth(56)
+    button:SetHeight(66)
     button:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -8156,8 +8175,8 @@ function F.GetPetButton(index)
     button:SetBackdropColor(0.08, 0.06, 0.04, 1)
     button:SetBackdropBorderColor(0.34, 0.27, 0.17, 1)
     button.icon = button:CreateTexture(nil, "ARTWORK")
-    button.icon:SetWidth(34)
-    button.icon:SetHeight(34)
+    button.icon:SetWidth(38)
+    button.icon:SetHeight(38)
     button.icon:SetPoint("TOP", button, "TOP", 0, -4)
     button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     button.cooldown = CreateFrame("Cooldown", nil, button,
@@ -8172,7 +8191,7 @@ function F.GetPetButton(index)
     button.label = button:CreateFontString(nil, "OVERLAY",
         "GameFontNormalSmall")
     button.label:SetPoint("BOTTOM", button, "BOTTOM", 0, 2)
-    button.label:SetWidth(48)
+    button.label:SetWidth(54)
     button.label:SetHeight(20)
     button.label:SetJustifyH("CENTER")
     button.label:SetJustifyV("TOP")
@@ -8513,6 +8532,29 @@ F.RefreshPets = function()
         return string.lower(a.name) < string.lower(b.name)
     end)
 
+    -- Collections search (1.4.41): plain name filter over
+    -- the learned companions/mounts of this tab only.
+    -- Display only -- filtering never summons anything.
+    local totalEntries = #entries
+    local searchText = string.lower(F.petSearchText or "")
+    if searchText ~= "" then
+        local filtered = {}
+        for _, entry in ipairs(entries) do
+            if string.find(string.lower(entry.name),
+                searchText, 1, true) then
+                filtered[#filtered + 1] = entry
+            end
+        end
+        entries = filtered
+    end
+    if F.petSearchPlaceholder then
+        if searchText == "" then
+            F.petSearchPlaceholder:Show()
+        else
+            F.petSearchPlaceholder:Hide()
+        end
+    end
+
     -- Preview selection: the remembered pick for this section,
     -- else the summoned one, else the first in the grid.
     F.petSelected = F.petSelected or {}
@@ -8536,6 +8578,14 @@ F.RefreshPets = function()
         F.petSelected[section.kind] = selectedEntry.index
     end
     F.UpdatePetPreview(selectedEntry, section.kind)
+    if not selectedEntry and totalEntries > 0 and
+        searchText ~= "" and F.petPreview then
+        F.petPreview.name:SetText("No results")
+        F.petPreview.status:SetText(sectionKind == "MOUNT" and
+            "No mounts match your search." or
+            "No pets match your search.")
+        F.petPreview.status:SetTextColor(0.78, 0.72, 0.58)
+    end
 
     local y, buttonIndex, headerIndex = -8, 0, 0
     headerIndex = headerIndex + 1
@@ -8547,8 +8597,13 @@ F.RefreshPets = function()
     header.icon:Show()
     header.label:SetPoint("LEFT", header, "LEFT", 30, 0)
     header.label:SetTextColor(1, 0.82, 0.25)
-    header.label:SetText(section.title .. " (" ..
-        counts[section.kind] .. ")")
+    if searchText ~= "" and #entries ~= totalEntries then
+        header.label:SetText(section.title .. " (" ..
+            #entries .. " / " .. totalEntries .. ")")
+    else
+        header.label:SetText(section.title .. " (" ..
+            counts[section.kind] .. ")")
+    end
     header:Show()
     y = y - 28
 
@@ -8561,18 +8616,22 @@ F.RefreshPets = function()
         empty.icon:Hide()
         empty.label:SetPoint("LEFT", empty, "LEFT", 8, 0)
         empty.label:SetTextColor(0.78, 0.72, 0.58)
-        empty.label:SetText(section.empty)
+        empty.label:SetText(totalEntries > 0 and
+            (sectionKind == "MOUNT" and
+                "No mounts match your search." or
+                "No pets match your search.") or
+            section.empty)
         empty:Show()
         y = y - 28
     else
         for position, entry in ipairs(entries) do
             buttonIndex = buttonIndex + 1
             local button = F.GetPetButton(buttonIndex)
-            local column = (position - 1) % 4
-            local row = math.floor((position - 1) / 4)
+            local column = (position - 1) % 6
+            local row = math.floor((position - 1) / 6)
             button:ClearAllPoints()
             button:SetPoint("TOPLEFT", petsChild, "TOPLEFT",
-                6 + column * 54, y - row * 64)
+                6 + column * 60, y - row * 70)
             button.companionType = section.kind
             button.companionIndex = entry.index
             button.companionName = entry.name
@@ -8616,37 +8675,125 @@ F.RefreshPets = function()
             end
             button:Show()
         end
-        y = y - math.ceil(#entries / 4) * 64 - 6
+        y = y - math.ceil(#entries / 6) * 70 - 6
     end
     for i = buttonIndex + 1, #petButtons do petButtons[i]:Hide() end
     for i = headerIndex + 1, #petHeaders do petHeaders[i]:Hide() end
-    petsChild:SetHeight(math.max(220, -y + 10))
+    petsChild:SetHeight(math.max(290, -y + 10))
 end
 
+-- Pets & Mounts tab, laid out like the retail / WoW
+-- Forever Collections window (Alan, 1.4.41): full width
+-- under the tabs, covering the paperdoll like Skills /
+-- Reputation / Currency. Left: Pets and Mounts tabs with
+-- counts, a name search box and the icon grid of learned
+-- companions/mounts (only what was collected, like
+-- Forever). Right: large 3D preview of the selected one
+-- (drag to rotate, big icon as fallback), name, status,
+-- counts / active-pet summary and Summon/Dismiss + Random
+-- buttons. Summoning is click-only: grid icon, Summon or
+-- Random; hover, search and tab switches only change the
+-- preview. Fully opaque; English UI text.
 function F.CreatePetsPanel(parent)
-    local panel, child, summary = F.CreateSideListPanel(parent,
-        "Pets & Mounts",
-        "Interface\\Icons\\INV_Box_PetCarrier_01",
-        "CharForeverPetsScroll", -242)
-    petsChild = child
-    petsSummaryText = summary
-    F.petSection = F.GetDB().petsSection
+    local panel = CreateFrame("Frame", nil, parent)
+    panel:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -88)
+    panel:SetWidth(676)
+    panel:SetHeight(420)
+    F.ApplyPanelSkin(panel)
+    panel:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    panel:SetFrameLevel(30)
+    local panelBg = panel:CreateTexture(nil, "BACKGROUND")
+    panelBg:SetPoint("TOPLEFT", panel, "TOPLEFT", 3, -3)
+    panelBg:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -3, 3)
+    panelBg:SetTexture(
+        "Interface\\Tooltips\\UI-Tooltip-Background")
+    panelBg:SetVertexColor(0.03, 0.025, 0.02, 1)
+    -- Mouse enabled so clicks cannot fall through to the
+    -- paperdoll/model underneath; dragging the panel (or
+    -- its title bar) still moves the window.
+    panel:EnableMouse(true)
+    panel:RegisterForDrag("LeftButton")
+    panel:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    panel:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
 
-    -- Separate Pets / Mounts section toggles, each with its
-    -- own icon; the selected one keeps the gold border.
+    local titleBar = CreateFrame("Frame", nil, panel)
+    titleBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
+    titleBar:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -6)
+    titleBar:SetHeight(34)
+    titleBar:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    titleBar:SetBackdropColor(0.16, 0.11, 0.06, 1)
+    titleBar:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    titleBar:EnableMouse(true)
+    titleBar:RegisterForDrag("LeftButton")
+    titleBar:SetScript("OnDragStart", function()
+        if frame then frame:StartMoving() end
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        if frame then
+            frame:StopMovingOrSizing()
+            F.SavePosition()
+            F.SyncSecureUseButtons()
+        end
+    end)
+    local titleIcon = titleBar:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetWidth(24)
+    titleIcon:SetHeight(24)
+    titleIcon:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    titleIcon:SetTexture(
+        "Interface\\Icons\\INV_Box_PetCarrier_01")
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local title = titleBar:CreateFontString(nil, "OVERLAY",
+        "GameFontNormalLarge")
+    title:SetPoint("CENTER", titleBar, "CENTER", 0, 0)
+    title:SetJustifyH("CENTER")
+    title:SetTextColor(1, 0.82, 0.25)
+    title:SetText("Pets & Mounts")
+
+    F.petSection = F.GetDB().petsSection
+    F.petSearchText = F.petSearchText or ""
+
+    -- Left: Collections tabs, search and icon grid.
+    local listFrame = CreateFrame("Frame", nil, panel)
+    listFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -46)
+    listFrame:SetWidth(408)
+    listFrame:SetHeight(368)
+    F.ApplyPanelSkin(listFrame)
+    listFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    listFrame:EnableMouse(true)
+
+    -- Separate Pets / Mounts tabs, each with its own icon
+    -- and collected count; the selected one keeps the
+    -- gold border. Switching tab clears the search.
     F.petToggleButtons = {}
     local toggles = {
-        { kind = "CRITTER", text = "Pets", x = 12,
+        { kind = "CRITTER", text = "Pets", x = 6,
             icon = "Interface\\Icons\\INV_Box_PetCarrier_01" },
-        { kind = "MOUNT", text = "Mounts", x = 136,
+        { kind = "MOUNT", text = "Mounts", x = 202,
             icon = "Interface\\Icons\\Ability_Mount_RidingHorse" },
     }
     for _, toggle in ipairs(toggles) do
         local kind = toggle.kind
-        local button = F.CreateSetButton(panel, toggle.text,
-            toggle.x, -78, 116, function()
+        local button = F.CreateSetButton(listFrame,
+            toggle.text, toggle.x, -6, 190, function()
                 F.petSection = kind
                 F.GetDB().petsSection = kind
+                F.petSearchText = ""
+                if F.petSearchBox then
+                    F.petSearchBox:SetText("")
+                end
                 if F.petsScroll then
                     F.petsScroll:SetVerticalScroll(0)
                 end
@@ -8660,23 +8807,106 @@ function F.CreatePetsPanel(parent)
         icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         button.label:ClearAllPoints()
         button.label:SetPoint("CENTER", button, "CENTER", 12, 0)
-        -- CreateSetButton resets the border on leave; restore
-        -- the selected-section highlight instead.
+        -- CreateSetButton resets the border on leave;
+        -- restore the selected-tab highlight instead.
         button:SetScript("OnLeave", function()
             F.RefreshPets()
         end)
         F.petToggleButtons[kind] = button
     end
-    local scroll = _G["CharForeverPetsScroll"]
+
+    -- Name search over the learned companions/mounts of
+    -- the current tab, like the Collections search box.
+    local searchBox = CreateFrame("EditBox", nil, listFrame)
+    searchBox:SetWidth(396)
+    searchBox:SetHeight(26)
+    searchBox:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 6, -40)
+    searchBox:SetAutoFocus(false)
+    searchBox:SetMaxLetters(40)
+    searchBox:SetFontObject(GameFontHighlight)
+    searchBox:SetTextInsets(8, 24, 0, 0)
+    searchBox:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    searchBox:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    searchBox:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
+    searchBox:SetText(F.petSearchText or "")
+    local searchPlaceholder = searchBox:CreateFontString(nil,
+        "OVERLAY", "GameFontDisable")
+    searchPlaceholder:SetPoint("LEFT", searchBox, "LEFT", 8, 0)
+    searchPlaceholder:SetText("Search")
+    F.petSearchPlaceholder = searchPlaceholder
+    local clearButton = CreateFrame("Button", nil, searchBox)
+    clearButton:SetWidth(20)
+    clearButton:SetHeight(20)
+    clearButton:SetPoint("RIGHT", searchBox, "RIGHT", -3, 0)
+    clearButton.label = clearButton:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    clearButton.label:SetPoint("CENTER", clearButton,
+        "CENTER", 0, 0)
+    clearButton.label:SetTextColor(0.78, 0.72, 0.58)
+    clearButton.label:SetText("x")
+    clearButton:SetScript("OnClick", function()
+        searchBox:SetText("")
+        searchBox:ClearFocus()
+    end)
+    clearButton:SetScript("OnEnter", function(self)
+        self.label:SetTextColor(1, 0.82, 0.25)
+    end)
+    clearButton:SetScript("OnLeave", function(self)
+        self.label:SetTextColor(0.78, 0.72, 0.58)
+    end)
+    searchBox:SetScript("OnTextChanged", function(self)
+        F.petSearchText = self:GetText() or ""
+        if F.petsScroll then
+            F.petsScroll:SetVerticalScroll(0)
+        end
+        if F.RefreshPets then F.RefreshPets() end
+    end)
+    searchBox:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+    end)
+    searchBox:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    F.petSearchBox = searchBox
+
+    local scroll = CreateFrame("ScrollFrame",
+        "CharForeverPetsScroll", listFrame,
+        "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 6, -72)
+    scroll:SetPoint("BOTTOMRIGHT", listFrame, "BOTTOMRIGHT",
+        -28, 6)
+    petsChild = CreateFrame("Frame", nil, scroll)
+    petsChild:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+    petsChild:SetWidth(374)
+    petsChild:SetHeight(290)
+    scroll:SetScrollChild(petsChild)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local bar = _G[self:GetName() .. "ScrollBar"]
+        if bar then bar:SetValue(bar:GetValue() - delta * 64) end
+    end)
     F.petsScroll = scroll
 
-    -- Visual preview: 3D model (or big icon) of the selected
-    -- pet/mount on the left, name/status on the right, and
-    -- Summon/Dismiss + Random for the current section below.
-    local preview = CreateFrame("Frame", nil, panel)
-    preview:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -112)
-    preview:SetWidth(248)
-    preview:SetHeight(124)
+    -- Right: large 3D preview of the selected pet/mount,
+    -- name/status, summary and the summon buttons.
+    local detailFrame = CreateFrame("Frame", nil, panel)
+    detailFrame:SetPoint("TOPLEFT", panel, "TOPLEFT", 422, -46)
+    detailFrame:SetWidth(248)
+    detailFrame:SetHeight(368)
+    F.ApplyPanelSkin(detailFrame)
+    detailFrame:SetBackdropColor(0.03, 0.025, 0.02, 1)
+    detailFrame:EnableMouse(true)
+
+    local preview = CreateFrame("Frame", nil, detailFrame)
+    preview:SetPoint("TOPLEFT", detailFrame, "TOPLEFT", 8, -8)
+    preview:SetWidth(232)
+    preview:SetHeight(216)
     preview:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -8686,17 +8916,17 @@ function F.CreatePetsPanel(parent)
     preview:SetBackdropColor(0.05, 0.035, 0.025, 1)
     preview:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
     preview.icon = preview:CreateTexture(nil, "ARTWORK")
-    preview.icon:SetWidth(72)
-    preview.icon:SetHeight(72)
-    preview.icon:SetPoint("TOPLEFT", preview, "TOPLEFT", 14, -8)
+    preview.icon:SetWidth(96)
+    preview.icon:SetHeight(96)
+    preview.icon:SetPoint("CENTER", preview, "CENTER", 0, 0)
     preview.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     local okModel, model = pcall(CreateFrame, "PlayerModel",
         nil, preview)
     if okModel and model then
         preview.model = model
-        model:SetWidth(100)
-        model:SetHeight(84)
-        model:SetPoint("TOPLEFT", preview, "TOPLEFT", 2, -2)
+        model:SetPoint("TOPLEFT", preview, "TOPLEFT", 4, -4)
+        model:SetPoint("BOTTOMRIGHT", preview,
+            "BOTTOMRIGHT", -4, 4)
         model:EnableMouse(true)
         -- Drag the visual to rotate it.
         model:SetScript("OnMouseDown", function(self, mouseButton)
@@ -8725,22 +8955,34 @@ function F.CreatePetsPanel(parent)
             self.dragging = false
         end)
     end
-    preview.name = preview:CreateFontString(nil, "OVERLAY",
+    preview.name = detailFrame:CreateFontString(nil, "OVERLAY",
         "GameFontNormalLarge")
-    preview.name:SetPoint("TOPLEFT", preview, "TOPLEFT", 110, -10)
-    preview.name:SetWidth(130)
-    preview.name:SetHeight(40)
-    preview.name:SetJustifyH("LEFT")
+    preview.name:SetPoint("TOPLEFT", detailFrame, "TOPLEFT",
+        16, -232)
+    preview.name:SetWidth(216)
+    preview.name:SetHeight(22)
+    preview.name:SetJustifyH("CENTER")
     preview.name:SetJustifyV("TOP")
     preview.name:SetTextColor(1, 0.82, 0.25)
-    preview.status = preview:CreateFontString(nil, "OVERLAY",
-        "GameFontNormal")
-    preview.status:SetPoint("TOPLEFT", preview, "TOPLEFT", 110, -54)
-    preview.status:SetWidth(130)
-    preview.status:SetJustifyH("LEFT")
+    preview.status = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormal")
+    preview.status:SetPoint("TOPLEFT", detailFrame, "TOPLEFT",
+        16, -256)
+    preview.status:SetWidth(216)
+    preview.status:SetHeight(16)
+    preview.status:SetJustifyH("CENTER")
     preview.status:SetTextColor(0.78, 0.72, 0.58)
-    preview.summonButton = F.CreateSetButton(panel, "Summon",
-        12, -200, 116, function()
+    petsSummaryText = detailFrame:CreateFontString(nil,
+        "OVERLAY", "GameFontNormalSmall")
+    petsSummaryText:SetPoint("TOPLEFT", detailFrame,
+        "TOPLEFT", 16, -274)
+    petsSummaryText:SetWidth(216)
+    petsSummaryText:SetHeight(42)
+    petsSummaryText:SetJustifyH("CENTER")
+    petsSummaryText:SetJustifyV("TOP")
+    petsSummaryText:SetTextColor(0.92, 0.85, 0.65)
+    preview.summonButton = F.CreateSetButton(detailFrame,
+        "Summon", 16, -318, 104, function()
             local entry = F.petPreviewEntry
             if entry then
                 F.ToggleCompanion(F.petPreviewKind,
@@ -8751,11 +8993,28 @@ function F.CreatePetsPanel(parent)
                     "No companions learned yet.")
             end
         end)
-    preview.randomButton = F.CreateSetButton(panel, "Random Pet",
-        136, -200, 116, function()
+    preview.randomButton = F.CreateSetButton(detailFrame,
+        "Random Pet", 128, -318, 104, function()
             F.SummonRandomCompanion(F.petSection or "CRITTER")
         end)
     F.petPreview = preview
+
+    -- Dragging empty list/detail space moves the window
+    -- too, like dragging the panel itself.
+    for _, area in ipairs({ listFrame, detailFrame }) do
+        area:RegisterForDrag("LeftButton")
+        area:SetScript("OnDragStart", function()
+            if frame then frame:StartMoving() end
+        end)
+        area:SetScript("OnDragStop", function()
+            if frame then
+                frame:StopMovingOrSizing()
+                F.SavePosition()
+                F.SyncSecureUseButtons()
+            end
+        end)
+    end
+
     return panel
 end
 
