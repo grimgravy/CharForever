@@ -1,10 +1,10 @@
--- CharForever 1.4.33
+-- CharForever 1.4.34
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.33"
+local VERSION = "1.4.34"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -374,6 +374,21 @@ end
 -- slot's list is open, unscrolled, and the row still
 -- holds the preset item, so a bag change in combat can
 -- never equip a different weapon than the label shows.
+-- 1.4.34 (Alan photo: "That weapon is not armed in this
+-- list: scroll to the top, tap Shift..."): a row overlay
+-- hides itself when the mouse crosses its spot while the
+-- list is closed, and rows carry no state drivers (the
+-- 1.4.32 Alt freeze), so nothing re-showed it when the
+-- list was then opened in combat and the plain row ate
+-- the click. Now opening the list re-arms every row
+-- securely: the weapon slot overlay (a secure handler)
+-- wraps its swap arrow's OnClick with a snippet that
+-- Shows the 10 row overlays, and its own PreClick wrap
+-- does the same, so the list is armed on every open, in
+-- or out of combat, with no modifier tap. In combat a
+-- weapon list shows only the 10 preset rows and does
+-- not scroll, so a row can never be scrolled away from
+-- its preset overlay.
 -- After a secure swap the bag slot holds the old weapon,
 -- so plain clicking again in the same combat toggles
 -- back; presets refresh out of combat.
@@ -566,10 +581,14 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
             -- 30 row overlays x 3 drivers meant every Alt
             -- press re-evaluated 99 secure drivers and ran
             -- 33 rearm snippets, freezing the client in
-            -- combat. The _onenter snippet alone arms a row
-            -- when the mouse reaches it with its list open;
-            -- if the list opens under a stationary mouse,
-            -- moving the mouse onto the row arms it.
+            -- combat. The _onenter snippet hides a row the
+            -- mouse crosses while its list is closed (no
+            -- invisible blocker), and opening the list
+            -- re-Shows every row securely (1.4.34: swap
+            -- arrow OnClick wrap + weapon slot PreClick
+            -- wrap, see F.WrapSecureEquipPreClick), so a
+            -- list opened in combat is always armed even
+            -- under a stationary mouse.
             overlay:SetAttribute("_onenter", [[
                 local menu = self:GetFrameRef("menu")
                 if menu and menu:IsShown() and
@@ -636,6 +655,12 @@ function F.WrapSecureEquipPreClick(overlay, rowSlot)
         ]])
     else
         overlay:WrapScript(overlay, "PreClick", [[
+            for i = 1, 10 do
+                local row = self:GetFrameRef("r" .. i)
+                if row and not row:IsShown() then
+                    row:Show()
+                end
+            end
             local sheet = self:GetFrameRef("sheet")
             local doll = self:GetFrameRef("doll")
             if button == "LeftButton" and sheet and
@@ -893,7 +918,9 @@ end
 
 local LEFT_SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9 }
 local RIGHT_SLOTS = { 10, 6, 7, 8, 11, 12, 13, 14 }
-local BOTTOM_SLOTS = { 16, 17, 18 }
+-- 1.4.34: slot 0 is the original paperdoll ammo slot,
+-- beside the ranged weapon, with its stack count.
+local BOTTOM_SLOTS = { 16, 17, 18, 0 }
 
 local SLOT_TEXTURES = {
     [1] = "Head", [2] = "Neck", [3] = "Shoulder", [4] = "Shirt",
@@ -901,7 +928,7 @@ local SLOT_TEXTURES = {
     [9] = "Wrist", [10] = "Hands", [11] = "Finger", [12] = "Finger",
     [13] = "Trinket", [14] = "Trinket", [15] = "Chest",
     [16] = "MainHand", [17] = "SecondaryHand", [18] = "Ranged",
-    [19] = "Tabard",
+    [19] = "Tabard", [0] = "Ammo",
 }
 
 local SLOT_NAMES = {
@@ -910,7 +937,7 @@ local SLOT_NAMES = {
     [9] = "Wrist", [10] = "Hands", [11] = "Finger", [12] = "Finger",
     [13] = "Trinket", [14] = "Trinket", [15] = "Back",
     [16] = "Main Hand", [17] = "Off Hand", [18] = "Ranged",
-    [19] = "Tabard",
+    [19] = "Tabard", [0] = "Ammo",
 }
 
 function F.RefreshEquipButton(button)
@@ -1050,8 +1077,8 @@ function F.EquipClick(button, mouseButton)
             -- alternative was preset). A modifier tap or
             -- form change re-arms it securely.
             F.Print("Weapon swap is not armed here: " ..
-                "tap Shift, then left-click the weapon " ..
-                "slot again, or right-click the weapon " ..
+                "press Alt, then left-click the weapon " ..
+                "slot, or right-click the weapon " ..
                 "in your bags.")
         else
             F.Print("You cannot change armor in combat. " ..
@@ -1077,6 +1104,7 @@ local EQUIP_LOC_SLOTS = {
     INVTYPE_HOLDABLE = {17}, INVTYPE_RANGED = {18},
     INVTYPE_RANGEDRIGHT = {18}, INVTYPE_THROWN = {18},
     INVTYPE_RELIC = {18}, INVTYPE_TABARD = {19},
+    INVTYPE_AMMO = {0},
 }
 
 function F.CloseSwapMenu()
@@ -1161,15 +1189,16 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
         -- bag item. The armed secure overlays (plain
         -- click the weapon slot, or a preset swap-list
         -- row) run /equipslot instead; reaching here
-        -- means that row overlay was not armed for this
-        -- item (list scrolled, bags changed in combat,
-        -- or its spot was hovered while the list was
-        -- closed), so say how to re-arm it.
-        F.Print("That weapon is not armed in this list: " ..
-            "scroll to the top, tap Shift, then " ..
-            "left-click it again, or left-click / " ..
-            "Alt+left-click the weapon slot to swap the " ..
-            "best alternative.")
+        -- means that row overlay was not preset for this
+        -- item (bags changed since combat started, so
+        -- the preset row holds a different weapon), so
+        -- point at the paths that still work. Opening
+        -- the list re-arms the preset rows securely
+        -- (1.4.34), so no modifier tap is needed.
+        F.Print("That weapon changed since combat " ..
+            "started: left-click / Alt+left-click the " ..
+            "weapon slot to swap the best alternative, " ..
+            "or right-click it in your bags.")
         F.CloseSwapMenu()
         return false
     end
@@ -1540,6 +1569,43 @@ function F.CreateSwapMenu()
     for _, overlay in pairs(secureWeaponButtons) do
         overlay:SetFrameRef("menu", swapMenu)
     end
+    -- 1.4.34: opening a weapon list re-arms its rows
+    -- securely. The weapon slot overlay is a secure
+    -- handler on UIParent; it wraps its (plain) swap
+    -- arrow's OnClick with a snippet that Shows the 10
+    -- dedicated row overlays before the plain handler
+    -- opens the menu, so rows a hover hid while the list
+    -- was closed are armed again on every open, combat
+    -- included. The arrow itself stays a plain frame
+    -- inside the sheet (a secure template there would
+    -- make it protected and block the sheet opening/
+    -- moving in combat). Row refs also feed the weapon
+    -- slot's own PreClick wrap (Alt+left fallback list).
+    for slot = 16, 18 do
+        local overlay = secureWeaponButtons[slot]
+        local arrow = swapArrows[slot]
+        local rows = secureWeaponSwapButtons[slot]
+        if overlay and rows then
+            for index, rowOverlay in ipairs(rows) do
+                overlay:SetFrameRef("r" .. index, rowOverlay)
+            end
+            if arrow and not arrow.cfRearmWrapped and
+                type(overlay.WrapScript) == "function" then
+                local ok = pcall(function()
+                    overlay:WrapScript(arrow, "OnClick", [[
+                        for i = 1, 10 do
+                            local row =
+                                self:GetFrameRef("r" .. i)
+                            if row and not row:IsShown() then
+                                row:Show()
+                            end
+                        end
+                    ]])
+                end)
+                arrow.cfRearmWrapped = ok and true or nil
+            end
+        end
+    end
 end
 
 -- Preset the dedicated weapon swap-row overlays out of
@@ -1713,6 +1779,27 @@ function F.OpenSwapMenu(slot, anchor, side)
         return a.name < b.name
     end)
 
+    -- 1.4.34: in combat a weapon list shows only the 10
+    -- preset rows and does not scroll, so every visible
+    -- row is the row its secure overlay was preset for
+    -- (a scrolled row could never be armed in combat).
+    local combatWeaponList = InCombatLockdown() and
+        F.IsWeaponSlot(slot)
+    if combatWeaponList then
+        while #items > 10 do table.remove(items) end
+    end
+    if swapScroll then
+        swapScroll:EnableMouseWheel(not combatWeaponList)
+        local scrollBar =
+            _G["CharForeverSwapScrollScrollBar"]
+        if scrollBar then
+            if combatWeaponList then
+                scrollBar:Hide()
+            else
+                scrollBar:Show()
+            end
+        end
+    end
     swapTitle:SetText((SLOT_NAMES[slot] or "Slot") .. " (" ..
         #items .. ")")
     if swapPlaceButton then
@@ -1957,6 +2044,7 @@ local COMPARE_EQUIP_SLOTS = {
     INVTYPE_HOLDABLE = {17}, INVTYPE_RANGED = {18},
     INVTYPE_RANGEDRIGHT = {18}, INVTYPE_THROWN = {18},
     INVTYPE_RELIC = {18}, INVTYPE_TABARD = {19},
+    INVTYPE_AMMO = {0},
 }
 -- Best alternative for an equipment slot sitting in the bags
 -- (highest item level, then quality), for Shift comparison
@@ -2072,7 +2160,8 @@ function F.CreateEquipButton(parent, slot, x, y)
     button.empty = button:CreateTexture(nil, "BACKGROUND")
     button.empty:SetAllPoints(button)
     button.empty:SetTexture(
-        "Interface\\PaperDoll\\UI-PaperDoll-Slot-" .. SLOT_TEXTURES[slot])
+        "Interface\\PaperDoll\\UI-PaperDoll-Slot-" ..
+        (SLOT_TEXTURES[slot] or "Ranged"))
     button.empty:SetVertexColor(0.55, 0.45, 0.35)
 
     button.icon = button:CreateTexture(nil, "ARTWORK")
@@ -2741,6 +2830,26 @@ function F.BuildStats()
         F.ArmorReduction(armor, playerLevel))
     Row(general, "Armor", F.Num(armor), armorTip,
         BonusColor(armorBase, armor, armorPos, armorNeg))
+    -- 1.4.34 audit vs the original panel: guild (name +
+    -- rank), hearthstone bind location and money (the
+    -- original currency window shows your gold) were
+    -- missing; they live in General now.
+    local guildName, guildRank = F.Call(GetGuildInfo, "player")
+    Row(general, "Guild", guildName or "None",
+        guildName and (guildName ..
+            (guildRank and ("\nRank: " .. guildRank) or "")) or
+            "You are not in a guild.")
+    local bindLocation = F.Call(GetBindLocation)
+    if bindLocation then
+        Row(general, "Hearthstone", bindLocation,
+            "Your hearthstone returns you to " ..
+            bindLocation .. ".")
+    end
+    local money = F.Call(GetMoney) or 0
+    Row(general, "Gold", string.format("%dg %ds %dc",
+        math.floor(money / 10000),
+        math.floor(money % 10000 / 100), money % 100),
+        "Your money, like the original currency window.")
 
     local primary = Section("Base Stats")
     local names = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
@@ -7512,6 +7621,32 @@ F.RefreshPets = function()
                     summary = summary .. " - " .. happinessText
                 end
             end
+            -- 1.4.34: original pet paperdoll basics for
+            -- the active hunter/warlock pet.
+            local petHealth = UnitHealthMax and
+                UnitHealthMax("pet")
+            local petArmor = nil
+            if UnitArmor then
+                local _, armorValue = UnitArmor("pet")
+                petArmor = armorValue
+            end
+            local petDamageLow, petDamageHigh = nil, nil
+            if UnitDamage then
+                petDamageLow, petDamageHigh = UnitDamage("pet")
+            end
+            if petHealth then
+                summary = summary .. "\nHealth " ..
+                    F.FormatNum(petHealth)
+                if petArmor then
+                    summary = summary .. " - Armor " ..
+                        F.FormatNum(petArmor)
+                end
+                if petDamageLow and petDamageHigh then
+                    summary = summary .. " - Damage " ..
+                        math.floor(petDamageLow) .. " - " ..
+                        math.floor(petDamageHigh)
+                end
+            end
         else
             summary = summary ..
                 "\nHover to preview, click to summon."
@@ -8503,16 +8638,20 @@ SlashCmdList["CHARFOREVER"] = function(msg)
                     " overlay missing")
             end
             local rows = secureWeaponSwapButtons[slot]
-            local armed = 0
+            local armed, shownRows = 0, 0
             if rows then
                 for _, rowOverlay in ipairs(rows) do
                     if rowOverlay.expectedLink then
                         armed = armed + 1
                     end
+                    if rowOverlay:IsShown() then
+                        shownRows = shownRows + 1
+                    end
                 end
             end
             F.Print("weapon swap list " .. slot ..
                 " preset rows=" .. armed ..
+                " shown rows=" .. shownRows ..
                 " menu shown=" ..
                 tostring(swapMenu and swapMenu:IsShown()) ..
                 " menu slot=" .. tostring(swapSlot))

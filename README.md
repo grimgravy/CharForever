@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.33
+Version: 1.4.34
 
 ## Install
 
@@ -28,7 +28,8 @@ Version: 1.4.33
   character's face portrait instead of a generic head icon,
   refreshed when the sheet opens, on portrait updates and
   after shapeshifting.
-- Equipment columns left and right of the model, weapons below,
+- Equipment columns left and right of the model, weapons and
+  the original ammo slot (with stack count) below,
   quality borders, stack counts, durability %, cooldown spiral.
 - 3D model: drag to rotate, mouse wheel or magnifier buttons to zoom,
   arrow buttons to rotate and circular arrow to reset. Hold a
@@ -55,8 +56,12 @@ Version: 1.4.33
   swaps are allowed: weapon lists are preset out of combat
   automatically, so a list first opened during combat (any
   form, e.g. bear) plain-clicks its weapon in through a preset
-  secure button. Scrolling the list in combat, or bags changing
-  in combat, un-arms the affected rows (chat message) instead
+  secure button. Opening the list re-arms every row securely
+  (the swap arrow click and the weapon slot click both Show
+  the preset row buttons), so the list is armed on every
+  open with no modifier tap; in combat a weapon list shows
+  only the 10 preset rows and does not scroll. Bags changing
+  in combat un-arms the affected rows (chat message) instead
   of equipping a different weapon than the label shows.
 - Shortcuts match the original WoW 3.3.5 paperdoll defaults,
   exact modifiers only: plain **left-click** picks up / drops an
@@ -96,7 +101,7 @@ Version: 1.4.33
   Out of combat plain click/drag on the weapon slot is stock
   pickup, and Shift/Ctrl clicks link / dress up / socket as
   above, in combat too. If you hovered the slot's spot while
-  the sheet was closed, tap Shift once to re-arm it, then
+  the sheet was closed, press Alt once to re-arm it, then
   left-click; moving/scaling the sheet in combat leaves the
   buttons at the old spot until combat ends. Right-clicking
   the weapon in your bags or an action-bar macro still work
@@ -121,7 +126,8 @@ Version: 1.4.33
   titles cannot be changed in combat.
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
-  GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
+  GearScore, armor, guild and rank, hearthstone bind location,
+  gold), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
   Skills, Pets & Mounts, Reputation and Currency.
 - Reputation tab in the reference layout, spanning the full
@@ -197,8 +203,9 @@ Version: 1.4.33
   including with **Random Pet**; mounts keep the combat,
   flying and indoors restrictions), and dragging an icon
   puts it on an action bar. The header shows companion/mount
-  counts and your active hunter/warlock pet (family, level
-  and happiness) when you have one out.
+  counts and your active hunter/warlock pet (family, level,
+  happiness, health, armor and damage, like the original pet
+  paperdoll) when you have one out.
 - Equipment Sets tab with an "Equipment Sets" title bar and set
   icons on top, like Forever. **+ New Set** opens a popup like
   the Blizzard Gear Manager: set name (16 characters max), a
@@ -608,3 +615,22 @@ Version: 1.4.33
   minimap tracking ring over it. The button and swap
   menu grew 8px to fit it; behavior unchanged.
 
+- 1.4.34: weapon swap list is armed on every open. A row
+  button hides itself when the mouse crosses its spot while
+  the list is closed and rows have no state drivers (the
+  1.4.32 Alt freeze), so a list opened in combat could eat
+  the click on the plain row ("That weapon is not armed in
+  this list: scroll to the top, tap Shift..."). Now the
+  swap arrow click and the weapon slot click re-Show the
+  preset row buttons through secure snippets, in combat a
+  weapon list shows only the 10 preset rows and does not
+  scroll, and the messages no longer mention Shift or
+  scrolling. Audit against the original character panel
+  also added what was missing: the ammo slot beside the
+  ranged weapon (stack count, swap arrow, Alt list), guild
+  and rank, hearthstone bind location and gold in General
+  stats, and active pet health/armor/damage in Pets &
+  Mounts. Everything else from the original panel was
+  already here: equipment, model, stats, resistances,
+  titles, equipment manager, reputation, skills, currency
+  (honor/arena/honorable kills), companions and mounts.
