@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.51
+Version: 1.4.52
 
 ## Install
 
@@ -864,6 +864,13 @@ Version: 1.4.51
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.52: the Pet tab diet is now its own full-size
+  row under Resistances (gold "Diet:" label, white
+  value, like the stock pet sheet) instead of small
+  faded text squeezed against the bottom border.
+  Every food type is read (a bear eats six; only
+  five showed before), with the stable API as
+  fallback for the current pet.
 - 1.4.51: resistance colors now match the stock
   3.3.5 FrameXML exactly. On the Pet tab they color
   by the value itself (green above 0, white at 0,

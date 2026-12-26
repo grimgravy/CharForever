@@ -1,10 +1,22 @@
--- CharForever 1.4.51
+-- CharForever 1.4.52
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.51"
+local VERSION = "1.4.52"
+-- 1.4.52 (Alan: "faltou o diet: meat"): the Pet tab
+-- diet was a small faded line squeezed against the
+-- bottom border under the resistances, easy to miss
+-- (and only the first five food types were read, so
+-- a bear's sixth type never showed). Diet is now its
+-- own full-size row under Resistances -- gold label,
+-- white value, like the stock pet sheet -- reading
+-- every type GetPetFoodTypes returns, with
+-- GetStablePetFoodTypes(0) as the stock fallback.
+-- Stat/resistance rows tightened slightly so Diet,
+-- loyalty and remaining time all fit inside the
+-- panel with clear space.
 -- 1.4.51 (Alan photo: pet resistances 70 all white,
 -- "resistences" should be green): checked against
 -- the stock 3.3.5 FrameXML. Pet resistances do NOT
@@ -9569,6 +9581,7 @@ F.RefreshActivePet = function()
         for _, row in pairs(view.resistRows) do
             F.SetActivePetValue(row, "-")
         end
+        view.diet:SetText("")
         view.extra:SetText("")
         return
     end
@@ -9788,30 +9801,45 @@ F.RefreshActivePet = function()
             F.Num(effective), effective)
     end
 
-    -- Diet / loyalty / remaining time, where reported.
-    local extra = {}
-    if type(GetPetFoodTypes) == "function" then
-        local ok, f1, f2, f3, f4, f5 =
-            pcall(GetPetFoodTypes)
-        local food = f1
-        if ok and type(food) == "string" then
-            local parts = {}
-            for _, part in ipairs({ f1, f2, f3, f4, f5 }) do
-                if type(part) == "string" and part ~= "" then
-                    parts[#parts + 1] = part
+    -- Diet: its own row under Resistances, gold label
+    -- and white value like the stock pet sheet. Read
+    -- every food type (a bear eats six; the old code
+    -- stopped at five), falling back to the stable
+    -- API for the current pet (slot 0) if needed.
+    local foodTypes = {}
+    local function CollectFoodTypes(fn, arg)
+        if type(fn) ~= "function" then return end
+        local results = { pcall(fn, arg) }
+        if not results[1] then return end
+        for i = 2, #results do
+            local part = results[i]
+            if type(part) == "table" then
+                for _, item in ipairs(part) do
+                    if type(item) == "string" and
+                        item ~= "" then
+                        foodTypes[#foodTypes + 1] = item
+                    end
                 end
-            end
-            food = table.concat(parts, ", ")
-        end
-        if ok and food then
-            if type(food) == "table" then
-                food = table.concat(food, ", ")
-            end
-            if type(food) == "string" and food ~= "" then
-                extra[#extra + 1] = "Diet: " .. food
+            elseif type(part) == "string" and
+                part ~= "" then
+                foodTypes[#foodTypes + 1] = part
             end
         end
     end
+    CollectFoodTypes(GetPetFoodTypes)
+    if #foodTypes == 0 then
+        CollectFoodTypes(GetStablePetFoodTypes, 0)
+    end
+    if #foodTypes > 0 then
+        view.diet:SetText("|cffffd100Diet:|r " ..
+            table.concat(foodTypes, ", "))
+    else
+        view.diet:SetText("")
+    end
+    -- Loyalty / remaining time, where reported, under
+    -- the diet row (or in its place when there is no
+    -- diet, e.g. a demon, elemental or ghoul).
+    local extra = {}
     if type(GetPetLoyalty) == "function" then
         local ok, loyalty = pcall(GetPetLoyalty)
         if ok and loyalty and loyalty ~= "" then
@@ -9828,6 +9856,9 @@ F.RefreshActivePet = function()
                 string.format("%02d", seconds % 60)
         end
     end
+    view.extra:ClearAllPoints()
+    view.extra:SetPoint("TOPLEFT", view.dietParent,
+        "TOPLEFT", 10, #foodTypes > 0 and -336 or -306)
     view.extra:SetText(table.concat(extra, "\n"))
 end
 
@@ -10035,13 +10066,13 @@ function F.CreateActivePetPanel(parent)
         "Spell Bonus", "Armor" }
     for i, label in ipairs(statLabels) do
         view.rows[label] = F.ActivePetRow(rightFrame, 8,
-            -28 - (i - 1) * 20, 232, label)
+            -26 - (i - 1) * 18, 232, label)
     end
 
     local resistTitle = rightFrame:CreateFontString(nil,
         "OVERLAY", "GameFontNormal")
     resistTitle:SetPoint("TOPLEFT", rightFrame, "TOPLEFT",
-        10, -212)
+        10, -192)
     resistTitle:SetTextColor(1, 0.82, 0.25)
     resistTitle:SetText("Resistances")
     view.resistSchools = {
@@ -10058,15 +10089,29 @@ function F.CreateActivePetPanel(parent)
     }
     for i, entry in ipairs(view.resistSchools) do
         view.resistRows[entry.name] = F.ActivePetRow(
-            rightFrame, 8, -232 - (i - 1) * 20, 232,
+            rightFrame, 8, -210 - (i - 1) * 18, 232,
             entry.name, entry.icon)
     end
+    -- Diet row: full-size, clear of the bottom border
+    -- (it used to be small faded text squeezed at the
+    -- very bottom, easy to miss). Wraps to two lines
+    -- for pets that eat many food types.
+    view.dietParent = rightFrame
+    view.diet = rightFrame:CreateFontString(nil, "OVERLAY",
+        "GameFontNormal")
+    view.diet:SetPoint("TOPLEFT", rightFrame, "TOPLEFT",
+        10, -306)
+    view.diet:SetWidth(228)
+    view.diet:SetHeight(28)
+    view.diet:SetJustifyH("LEFT")
+    view.diet:SetJustifyV("TOP")
+    view.diet:SetTextColor(1, 1, 1)
     view.extra = rightFrame:CreateFontString(nil, "OVERLAY",
         "GameFontNormalSmall")
     view.extra:SetPoint("TOPLEFT", rightFrame, "TOPLEFT",
-        10, -334)
+        10, -336)
     view.extra:SetWidth(228)
-    view.extra:SetHeight(32)
+    view.extra:SetHeight(28)
     view.extra:SetJustifyH("LEFT")
     view.extra:SetJustifyV("TOP")
     view.extra:SetTextColor(0.78, 0.72, 0.58)
