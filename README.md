@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.26
+Version: 1.4.27
 
 ## Install
 
@@ -45,78 +45,67 @@ Version: 1.4.26
 - Small gold swap arrows beside every equipment slot (right side
   of the left column, left side of the right column, above the
   weapons) open a dark/gold list of equippable bag items for
-  that slot, icon + quality-colored name, scrollable; click an
-  item to equip it; weapon list items are **Alt+left-click**
-  only.
-  Works on empty slots too. Click elsewhere
-  or press Esc to close. In combat only weapon swaps are allowed.
-  **Alt+click** an equipped or empty slot equips the best
-  alternative for that slot from your bags (highest item
-  level, then quality), and
-  holding **Alt** while hovering a slot shows the alternative
-  items for that slot from your bags visually as clickable
-  icons beside the slot (quality borders, best first; hover an
-  icon for its tooltip and stat change, click it to equip/swap
-  — weapons are **Alt+left-click** only; the click equips directly into that slot),
-  highlights
-  all the swap arrows, plus a prominent **bag icon** between
-  the slot and the tooltip (always on Alt-hover of an equipped
-  item). Alt does not compare items: only holding **Shift**
-  while hovering a slot shows the comparison tooltip (the item
-  on your cursor, or the best alternative for that slot from
-  your bags) with the stat change versus the equipped item,
-  without the bag icon or flyout
-  (green arrow, like the default sheet): hover it for
-  "Place In Bags" and click it to unequip that item straight
-  into your bags.
-- Shift+right-clicking an equipped item opens the gem
-  socketing window, like the default sheet (an item with
-  no sockets opens nothing; socketing is blocked in
-  combat with a chat message). Right-clicking a trinket
-  or the tabard uses it (secure
-  button, works in combat, cooldown spiral on the slot;
-  tabard teleports still obey their own combat/cooldown
-  rules) — Shift+right-click on them sockets instead of
-  using them. Right-clicking any
-  other equipped item does nothing, so gear never
-  drops into your bags by accident. Unequip by dragging the
-  item to your bags, Alt-hovering it and clicking the bag
-  icon beside the tooltip, or swap it with the slot arrows /
-  Alt+click (equips the best bag alternative). Drag items on/off slots, Shift-click to link,
-  Ctrl-click for the dressing room. Weapon swaps are **Alt+left-click** only (slot, flyout
-  and swap list; plain/right clicks never swap a weapon).
-  In combat, **Alt+left-click a
-  weapon slot** (main hand, off hand or ranged) swaps in the
-  best bag alternative through a secure `/equipslot` button
-  preset before combat (pressing Alt brings it up even if the
-  sheet was opened during combat; Alt+left-click again toggles
-  back). A flyout or swap list opened before combat also
-  swaps its clicked weapon in combat; one first opened during
-  combat cannot preset its secure buttons, so use Alt+left-click
-  on the weapon slot there. Weapon swaps trigger the global
-  cooldown and cannot run during it or while the item is
-  locked — click again a moment later. Dragging, unequipping
-  and equipment sets are blocked in combat (the pickup calls
-  behind them can lock the weapon), as are armor and tabard
-  changes, each with a chat message. The secure use
-  buttons are separate overlays positioned over the trinket
-  and tabard slots (not children of the window and not anchored to it;
-  their position is synced out of combat), so the sheet
-  itself opens, closes, moves and resizes during combat
-  like the default character window, with no blocked-action
-  error. Tradeoffs: if you open it in combat after closing
-  it out of combat, right-click item use waits until
-  combat ends (the slot tooltip still works); closing it in
-  combat leaves the three invisible use overlays clickable
-  until combat ends; and moving, scaling or resetting the
-  window in combat leaves the use overlays at the old
-  spot until combat ends, when they re-sync. Blizzard
-  equipment sets cannot be created, saved, renamed,
-  deleted or equipped in combat either, and titles cannot
-  be changed in combat. Moving the window in combat leaves
-  the weapon-swap overlays at the old spot until combat
-  ends, and a flyout/list synced before combat leaves its
-  invisible secure overlays clickable until combat ends.
+  that slot, icon + quality-colored name, scrollable; plain
+  **left-click** an item to equip it. Works on empty slots too.
+  Click elsewhere or press Esc to close. In combat only weapon
+  swaps are allowed, and a list opened before combat plain-clicks
+  its weapon in through a preset secure button; a list first
+  opened during combat cannot preset, so use the weapon slot
+  (below) or right-click the weapon in your bags.
+- Shortcuts match the original WoW 3.3.5 paperdoll defaults,
+  exact modifiers only: plain **left-click** picks up / drops an
+  item (drag works too), plain **right-click** uses a trinket or
+  the tabard (secure button, works in combat, cooldown spiral on
+  the slot; tabard teleports still obey their own combat/cooldown
+  rules) and does nothing on other slots, **Shift+left-click**
+  links the item in chat, **Ctrl+left-click** opens the dressing
+  room, **Shift+right-click** opens gem socketing (an item with
+  no sockets opens nothing; socketing is blocked in combat with a
+  chat message), and holding **Shift** while hovering a slot
+  shows the comparison tooltip (the item on your cursor, or the
+  best alternative for that slot from your bags) with the stat
+  change versus the equipped item (green arrow, like the default
+  sheet). **Alt has no function** on the paperdoll, like stock:
+  Alt clicks/hover do nothing, and combined modifiers (for
+  example Alt+Shift) do nothing instead of falling through to
+  pickup. The swap-list rows follow the bag-item matrix: plain
+  left-click equips, Shift+left links, Ctrl+left dresses up.
+  Unequip by dragging the item to your bags. Dragging,
+  unequipping and equipment sets are blocked in combat (the
+  pickup calls behind them can lock the weapon), as are armor
+  and tabard changes, each with a chat message.
+- Weapon swap in combat: with the sheet open when combat starts,
+  plain **left-click a weapon slot** (main hand, off hand or
+  ranged) swaps in the best bag alternative through a secure
+  `/equipslot` button preset before combat and shown by a
+  `[combat]` state driver; plain-click again toggles back.
+  Out of combat the overlay is hidden, so plain click/drag on
+  the weapon slot is stock pickup. Shift/Ctrl clicks on the
+  weapon slot in combat still link / dress up / socket as above.
+  If the sheet was closed when combat started, or was moved in
+  combat, the overlay cannot be shown/re-seated until combat
+  ends, so that click explains instead; right-clicking the
+  weapon in your bags, dragging, or an action-bar macro still
+  work the stock way. Weapon swaps trigger the global cooldown
+  and cannot run during it or while the item is locked — click
+  again a moment later.
+- The secure use buttons are separate overlays positioned over
+  the trinket and tabard slots (not children of the window and
+  not anchored to it; their position is synced out of combat),
+  so the sheet itself opens, closes, moves and resizes during
+  combat like the default character window, with no
+  blocked-action error. Tradeoffs: if you open it in combat
+  after closing it out of combat, right-click item use waits
+  until combat ends (the slot tooltip still works); closing it
+  in combat leaves the three invisible use overlays (and the
+  weapon-swap overlays, faded out) clickable until combat ends;
+  and moving, scaling or resetting the window in combat leaves
+  the overlays at the old spot until combat ends, when they
+  re-sync. Blizzard equipment sets cannot be created, saved,
+  renamed, deleted or equipped in combat either, and titles
+  cannot be changed in combat. A swap list synced before combat
+  leaves its invisible secure overlays clickable until combat
+  ends.
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
   GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
@@ -325,12 +314,7 @@ Version: 1.4.26
   **Random Pet** / **Random Mount** no longer claim none
   are learned when the only one is already summoned.
 
-Hold Alt while hovering an equipped slot to highlight the swap
-arrows, show the clickable swap flyout and the "Place In Bags"
-bag icon (only Shift compares items, without the bag/flyout);
-Alt+click the equipped item to equip the best bag
-alternative for that slot, or click a swap arrow to pick from
-the list (Alt+click a list item equips it).
+
 - 1.4.7: fractional stat changes in the Shift comparison
   (weapon DPS) now show one decimal place, e.g.
   -67.1 Damage Per Second instead of -67.053558349609.
@@ -520,3 +504,19 @@ the list (Alt+click a list item equips it).
   `alt-type1` for weapons; plain/right clicks and
   Alt+Shift/Ctrl never swap a weapon and explain in chat).
   Armor flyout/list clicks are unchanged.
+
+- 1.4.27: shortcuts restored to the original WoW 3.3.5
+  paperdoll defaults. Alt no longer does anything on the
+  paperdoll (like stock): the Alt-hover swap flyout, the
+  "Place In Bags" bag icon, Alt+click equip-best and the
+  Alt+left-click weapon swap from 1.4.26 are removed.
+  Plain left-click picks up/drops, plain right-click uses
+  trinket/tabard, Shift+left links, Ctrl+left dresses up,
+  Shift+right sockets, Shift hover compares, and combined
+  modifiers do nothing. Swap arrows still open the bag-item
+  list and plain left-click equips (Shift+left links,
+  Ctrl+left dresses up on list rows). In combat, plain
+  left-click on a weapon slot swaps the best bag
+  alternative through the preset secure button (sheet must
+  be open when combat starts); a swap list opened before
+  combat plain-clicks its weapon in the same way.
