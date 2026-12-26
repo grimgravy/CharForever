@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.34
+Version: 1.4.35
 
 ## Install
 
@@ -634,3 +634,11 @@ Version: 1.4.34
   already here: equipment, model, stats, resistances,
   titles, equipment manager, reputation, skills, currency
   (honor/arena/honorable kills), companions and mounts.
+
+- 1.4.35: Alt+left-click reliably opens the swap/remove
+  list. It now acts on mouse down instead of only on the
+  mouse-up click (which the drag registration, an early
+  Alt release or a secure overlay could eat), with guards
+  so the matching mouse-up and the outside-click catcher
+  do not close the list again. Pressing Alt also lights
+  up the swap arrows. Weapon swap in combat is unchanged.

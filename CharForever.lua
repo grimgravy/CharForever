@@ -1,10 +1,10 @@
--- CharForever 1.4.34
+-- CharForever 1.4.35
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.34"
+local VERSION = "1.4.35"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -1043,6 +1043,13 @@ function F.EquipClick(button, mouseButton)
         return
     end
     if F.IsAltLeftClick(mouseButton) then
+        -- 1.4.35: Alt+left opens on mouse DOWN (see
+        -- EquipMouseDown); the matching mouse-up OnClick
+        -- must not toggle the list straight back closed.
+        if F.altSwapGuardSlot == slot and F.altSwapGuardAt and
+            GetTime() - F.altSwapGuardAt < 0.75 then
+            return
+        end
         -- Swap or remove, like the original panel: open
         -- this slot's list (bag alternatives to equip,
         -- plus "Place In Bags" to remove the item). A
@@ -1314,7 +1321,16 @@ function F.CreateSwapMenu()
     swapCatcher:SetAllPoints(UIParent)
     swapCatcher:SetFrameStrata("DIALOG")
     swapCatcher:RegisterForClicks("AnyUp")
-    swapCatcher:SetScript("OnClick", F.CloseSwapMenu)
+    swapCatcher:SetScript("OnClick", function()
+        -- The mouse-up that follows an Alt+left mouse-down
+        -- open lands on this catcher; ignore that one click
+        -- so the list stays open (1.4.35).
+        if F.altSwapGuardAt and
+            GetTime() - F.altSwapGuardAt < 0.75 then
+            return
+        end
+        F.CloseSwapMenu()
+    end)
     swapCatcher:Hide()
 
     swapMenu = CreateFrame("Frame", "CharForeverSwapMenu", frame)
@@ -2219,6 +2235,26 @@ function F.CreateEquipButton(parent, slot, x, y)
         F.EquipClick(self, mouseButton)
     end
     button:SetScript("OnClick", EquipButtonClick)
+    -- 1.4.35 (Alan: Alt does not open the little box):
+    -- Alt+left used to act only on mouse-up OnClick, where
+    -- the drag registration / releasing Alt a hair early /
+    -- a secure overlay ate it. Open the swap/remove list
+    -- on mouse DOWN instead, like the stock panel feels,
+    -- and guard the matching mouse-up (EquipClick and the
+    -- click catcher) so it does not close again. Weapon
+    -- slots in combat keep the secure macro swap on the
+    -- click; armor in combat still just warns.
+    local function EquipMouseDown(self, mouseButton)
+        if not F.IsAltLeftClick(mouseButton) then return end
+        if F.IsWeaponSlot(slot) and InCombatLockdown() and
+            self ~= button then
+            return
+        end
+        F.EquipClick(self, mouseButton)
+        F.altSwapGuardSlot = slot
+        F.altSwapGuardAt = GetTime()
+    end
+    button:SetScript("OnMouseDown", EquipMouseDown)
     local function EquipDragStart(self)
         -- Drag pickup is plain left only, like stock;
         -- Shift/Ctrl/Alt are click actions, not drags.
@@ -2260,8 +2296,10 @@ function F.CreateEquipButton(parent, slot, x, y)
         if not InCombatLockdown() then
             F.SyncSecureWeaponButtons()
         end
-        F.SetSwapArrowsHighlighted(IsShiftKeyDown() and
-            not IsAltKeyDown() and not IsControlKeyDown())
+        F.SetSwapArrowsHighlighted(
+            (IsShiftKeyDown() or IsAltKeyDown()) and
+            not IsControlKeyDown() and
+            not (IsShiftKeyDown() and IsAltKeyDown()))
         local equipped = GetInventoryItemTexture("player", self.slot)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if equipped then
@@ -2407,6 +2445,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         -- handling runs in PreClick, hover/drag share the
         -- plain slot handlers.
         overlay:SetScript("PreClick", EquipButtonClick)
+        overlay:SetScript("OnMouseDown", EquipMouseDown)
         overlay:SetScript("OnDragStart", EquipDragStart)
         overlay:SetScript("OnReceiveDrag", EquipReceiveDrag)
         overlay:SetScript("OnEnter", EquipEnter)
@@ -2459,6 +2498,7 @@ function F.CreateEquipButton(parent, slot, x, y)
             end
         end)
         F.WrapSecureEquipPreClick(overlay)
+        overlay:SetScript("OnMouseDown", EquipMouseDown)
         overlay:SetScript("OnDragStart", EquipDragStart)
         overlay:SetScript("OnReceiveDrag", EquipReceiveDrag)
         -- HookScript keeps the enter/leave template's
@@ -8436,13 +8476,15 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         -- hides any compare tooltip.
         local shiftOnly = IsShiftKeyDown() and
             not IsAltKeyDown() and not IsControlKeyDown()
+        local altOnly = IsAltKeyDown() and
+            not IsShiftKeyDown() and not IsControlKeyDown()
         if hoveredEquipButton and
             (arg1 == "LSHIFT" or arg1 == "RSHIFT" or
              shiftOnly) then
             local onEnter = hoveredEquipButton.cfEnter
             if onEnter then onEnter(hoveredEquipButton) end
         else
-            F.SetSwapArrowsHighlighted(shiftOnly)
+            F.SetSwapArrowsHighlighted(shiftOnly or altOnly)
             if not shiftOnly and ShoppingTooltip1 then
                 ShoppingTooltip1:Hide()
             end
