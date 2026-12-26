@@ -1,10 +1,25 @@
--- CharForever 1.4.50
+-- CharForever 1.4.51
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.50"
+local VERSION = "1.4.51"
+-- 1.4.51 (Alan photo: pet resistances 70 all white,
+-- "resistences" should be green): checked against
+-- the stock 3.3.5 FrameXML. Pet resistances do NOT
+-- color from buff amounts -- PetPaperDollFrame_
+-- SetResistances colors by the value itself: green
+-- above 0, white at 0, red below 0 (the 70s are the
+-- pet's own resistance, no buff needed). Character
+-- resistances use PaperDollFrame_SetResistances:
+-- green when positive exceeds |negative|, red when
+-- |negative| exceeds positive, white when equal.
+-- Pet Damage now also uses the stock totalBonus
+-- (physical bonus and percent modifier), and pet
+-- Stamina/Power/Armor staying green is stock: the
+-- inherited scaling reports as posBuff, which the
+-- stock pet sheet colors green.
 -- 1.4.50 (Alan: "faltou o status de resistences",
 -- stock game colors): resistance values now color
 -- exactly like the stock 3.3.5 sheet on both tabs --
@@ -4270,19 +4285,25 @@ function F.BuildStats()
             icon = "Interface\\Icons\\Spell_Shadow_ShadowBolt" },
     }
     for _, entry in ipairs(resistSchools) do
-        -- UnitResistance returns base, effective, posBuff,
-        -- negBuff, like UnitStat: stock coloring, white
-        -- normally, green when a buff boosts it (e.g. 75
-        -- from Mark of the Wild), red when reduced.
-        -- BonusColor reads posBuff/negBuff first and
-        -- falls back to effective vs base.
-        local base, effective, posBuff, negBuff =
+        -- Stock PaperDollFrame_SetResistances coloring:
+        -- red when |negative| exceeds positive, white
+        -- when they are equal, green otherwise. (The
+        -- pet sheet differs: it colors by the value
+        -- itself -- see F.SetResistanceValue.)
+        local _, effective, posBuff, negBuff =
             F.Call(UnitResistance, "player", entry.school)
+        local positive = posBuff or 0
+        local negative = math.abs(negBuff or 0)
+        local color = { 1, 1, 1 }
+        if negative > positive then
+            color = { 1, 0.2, 0.2 }
+        elseif positive > negative then
+            color = { 0.2, 1, 0.2 }
+        end
         Row(resist, entry.name, F.Num(effective),
             string.format("Reduces %s damage taken. %d resistance",
                 entry.name, effective or 0),
-            BonusColor(base, effective, posBuff, negBuff),
-            entry.icon)
+            color, entry.icon)
     end
     return sections
 end
@@ -9510,27 +9531,17 @@ function F.SetActivePetValue(row, text, posBuff, negBuff)
     end
 end
 
--- Resistance values color like the stock sheet: white
--- normally, green when a buff raises them, red when a
--- debuff lowers them. UnitResistance's posBuff/negBuff
--- amounts are not always reported for the pet, so fall
--- back to effective vs base (the character sheet's
--- BonusColor does the same); a negative amount still
--- wins over a positive one.
-function F.SetResistanceValue(row, text, base, effective,
-        posBuff, negBuff)
+-- Pet resistance values color by the value itself,
+-- exactly like stock PetPaperDollFrame_SetResistances:
+-- green above 0, white at 0, red below 0 -- not from
+-- buff amounts. Alan's Devilsaur has 70 in every
+-- school with no buff up, and stock shows those green.
+function F.SetResistanceValue(row, text, effective)
     if not row then return end
-    local pos = posBuff
-    local neg = negBuff
-    if (not pos or pos == 0) and (not neg or neg == 0)
-            and base and effective then
-        if effective > base then
-            pos = effective - base
-        elseif effective < base then
-            neg = effective - base
-        end
-    end
-    F.SetActivePetValue(row, text, pos, neg)
+    local value = effective or 0
+    F.SetActivePetValue(row, text,
+        value > 0 and value or nil,
+        value < 0 and value or nil)
 end
 
 F.RefreshActivePet = function()
@@ -9720,18 +9731,32 @@ F.RefreshActivePet = function()
         (apBase + (apPos or 0) + (apNeg or 0)) or nil
     F.SetActivePetValue(view.rows.Power,
         F.FormatNum(attackPower), apPos, apNeg)
-    -- UnitDamage returns low, high, offLow, offHigh and
-    -- the physical bonus amounts from buffs/debuffs;
-    -- color Damage from those, like the stock sheet.
-    local dmgLow, dmgHigh, _, _, dmgPos, dmgNeg =
-        F.Call(UnitDamage, "pet")
+    -- Stock PaperDollFrame_SetDamage colors Damage from
+    -- the total bonus: physical bonus amounts plus the
+    -- percent modifier (UnitDamage's seventh return),
+    -- with an epsilon around zero.
+    local dmgLow, dmgHigh, _, _, dmgPos, dmgNeg,
+        dmgPercent = F.Call(UnitDamage, "pet")
     local damageText = "-"
+    local dmgBonus = 0
     if dmgLow and dmgHigh then
         damageText = math.floor(dmgLow) .. " - " ..
             math.floor(dmgHigh)
+        local percent = dmgPercent or 1
+        if percent ~= 0 then
+            local baseAvg = ((dmgLow / percent) +
+                (dmgHigh / percent)) * 0.5 -
+                (dmgPos or 0) - (dmgNeg or 0)
+            dmgBonus = (baseAvg + (dmgPos or 0) +
+                (dmgNeg or 0)) * percent - baseAvg
+            if dmgBonus < 0.1 and dmgBonus > -0.1 then
+                dmgBonus = 0
+            end
+        end
     end
     F.SetActivePetValue(view.rows.Damage, damageText,
-        dmgPos, dmgNeg)
+        dmgBonus > 0 and dmgBonus or nil,
+        dmgBonus < 0 and dmgBonus or nil)
     local spellBonus
     if type(GetPetSpellBonusDamage) == "function" then
         local ok, value = pcall(GetPetSpellBonusDamage)
@@ -9757,11 +9782,10 @@ F.RefreshActivePet = function()
         F.FormatNum(armor), armorPos, armorNeg)
 
     for _, entry in ipairs(view.resistSchools) do
-        local base, effective, posBuff, negBuff =
+        local _, effective =
             F.Call(UnitResistance, "pet", entry.school)
         F.SetResistanceValue(view.resistRows[entry.name],
-            F.Num(effective), base, effective,
-            posBuff, negBuff)
+            F.Num(effective), effective)
     end
 
     -- Diet / loyalty / remaining time, where reported.

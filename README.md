@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.50
+Version: 1.4.51
 
 ## Install
 
@@ -864,6 +864,16 @@ Version: 1.4.50
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.51: resistance colors now match the stock
+  3.3.5 FrameXML exactly. On the Pet tab they color
+  by the value itself (green above 0, white at 0,
+  red below 0), so a pet's own 70 resistance shows
+  green with no buff up; on the character sheet
+  green/red/white follows positive vs |negative|.
+  Pet Damage colors from the stock total bonus
+  (physical bonus and percent modifier). Pet
+  Stamina/Power/Armor in green is stock: inherited
+  scaling reports as a positive buff amount.
 - 1.4.50: resistance values color exactly like the
   stock 3.3.5 sheet on both tabs -- white normally,
   green when a buff raises them, red when a debuff
