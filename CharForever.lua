@@ -1,10 +1,10 @@
--- CharForever 1.4.31
+-- CharForever 1.4.32
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.31"
+local VERSION = "1.4.32"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -535,13 +535,18 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
             -- behind the closed sheet. With the sheet up
             -- (opened before or during combat, any form)
             -- it stays shown for the plain left click.
+            -- 1.4.32: guard every Show/Hide with IsShown.
+            -- An unguarded Show on a frame under the mouse
+            -- re-fires OnEnter, whose snippet Shows again:
+            -- pressing Alt in combat (cfmod driver) froze
+            -- the client in that enter/show ping-pong.
             overlay:SetAttribute("_onenter", [[
                 local sheet = self:GetFrameRef("sheet")
                 local doll = self:GetFrameRef("doll")
                 if sheet and sheet:IsShown() and doll and
                     doll:IsShown() then
-                    self:Show()
-                else
+                    if not self:IsShown() then self:Show() end
+                elseif self:IsShown() then
                     self:Hide()
                 end
             ]])
@@ -549,7 +554,7 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
                 local sheet = self:GetFrameRef("sheet")
                 local doll = self:GetFrameRef("doll")
                 if sheet and sheet:IsShown() and doll and
-                    doll:IsShown() then
+                    doll:IsShown() and not self:IsShown() then
                     self:Show()
                 end
             ]]
@@ -557,30 +562,27 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
             overlay:SetAttribute("_onstate-cfmod", rearm)
             overlay:SetAttribute("_onstate-cfform", rearm)
         else
+            -- Dedicated rows get NO state drivers (1.4.32):
+            -- 30 row overlays x 3 drivers meant every Alt
+            -- press re-evaluated 99 secure drivers and ran
+            -- 33 rearm snippets, freezing the client in
+            -- combat. The _onenter snippet alone arms a row
+            -- when the mouse reaches it with its list open;
+            -- if the list opens under a stationary mouse,
+            -- moving the mouse onto the row arms it.
             overlay:SetAttribute("_onenter", [[
                 local menu = self:GetFrameRef("menu")
                 if menu and menu:IsShown() and
                     menu:GetAttribute("cfslot") ==
                     self:GetAttribute("cfslot") and
                     self:GetAttribute("cfhasitem") == 1 then
-                    self:Show()
-                else
+                    if not self:IsShown() then self:Show() end
+                elseif self:IsShown() then
                     self:Hide()
                 end
             ]])
-            local rearm = [[
-                local menu = self:GetFrameRef("menu")
-                if menu and menu:IsShown() and
-                    menu:GetAttribute("cfslot") ==
-                    self:GetAttribute("cfslot") then
-                    self:Show()
-                end
-            ]]
-            overlay:SetAttribute("_onstate-cfcombat", rearm)
-            overlay:SetAttribute("_onstate-cfmod", rearm)
-            overlay:SetAttribute("_onstate-cfform", rearm)
         end
-        if type(RegisterStateDriver) == "function" then
+        if combatOnly and type(RegisterStateDriver) == "function" then
             RegisterStateDriver(overlay, "cfcombat",
                 "[combat] show; hide")
             RegisterStateDriver(overlay, "cfmod",
@@ -2237,6 +2239,11 @@ function F.CreateEquipButton(parent, slot, x, y)
     button:SetScript("OnReceiveDrag", EquipReceiveDrag)
     button:SetScript("OnEnter", EquipEnter)
     button:SetScript("OnLeave", EquipLeave)
+    -- Stored for MODIFIER_STATE_CHANGED: GetScript("OnEnter")
+    -- on a secure overlay returns the enter/leave template
+    -- script, and calling that from insecure code in combat
+    -- re-runs the secure snippet tainted (1.4.32 freeze).
+    button.cfEnter = EquipEnter
     equipButtons[slot] = button
     if isUseSlot then
         -- Secure overlay, parented to UIParent (not the
@@ -2299,6 +2306,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         overlay:SetScript("OnReceiveDrag", EquipReceiveDrag)
         overlay:SetScript("OnEnter", EquipEnter)
         overlay:SetScript("OnLeave", EquipLeave)
+        overlay.cfEnter = EquipEnter
         button.secureOverlay = overlay
         secureUseButtons[slot] = overlay
     end
@@ -2352,6 +2360,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         -- secure _onenter snippet (see dedicated rows).
         overlay:HookScript("OnEnter", EquipEnter)
         overlay:HookScript("OnLeave", EquipLeave)
+        overlay.cfEnter = EquipEnter
         button.weaponOverlay = overlay
         secureWeaponButtons[slot] = overlay
     end
@@ -8262,14 +8271,30 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
         return
     end
     if event == "MODIFIER_STATE_CHANGED" then
-        -- Pressing/releasing Shift while hovering an equipped
-        -- item lights/dims the swap arrows and refreshes
-        -- the tooltip/compare right away.
-        if hoveredEquipButton then
-            local onEnter = hoveredEquipButton:GetScript("OnEnter")
+        -- 1.4.32: pressing Alt in combat froze the client.
+        -- Only Shift changes the hover UI (compare tooltip,
+        -- arrow highlight), so only a Shift press/release --
+        -- or releasing Alt/Ctrl while Shift is held, which
+        -- brings the compare back -- rebuilds the tooltip
+        -- through the stored cfEnter handler. Never call
+        -- GetScript("OnEnter") here: on a weapon overlay
+        -- that is the secure enter/leave template script,
+        -- and running it from insecure code in combat
+        -- re-executes the secure _onenter snippet tainted.
+        -- A plain Alt/Ctrl press just dims the arrows and
+        -- hides any compare tooltip.
+        local shiftOnly = IsShiftKeyDown() and
+            not IsAltKeyDown() and not IsControlKeyDown()
+        if hoveredEquipButton and
+            (arg1 == "LSHIFT" or arg1 == "RSHIFT" or
+             shiftOnly) then
+            local onEnter = hoveredEquipButton.cfEnter
             if onEnter then onEnter(hoveredEquipButton) end
         else
-            F.SetSwapArrowsHighlighted(false)
+            F.SetSwapArrowsHighlighted(shiftOnly)
+            if not shiftOnly and ShoppingTooltip1 then
+                ShoppingTooltip1:Hide()
+            end
         end
         return
     end

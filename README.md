@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.31
+Version: 1.4.32
 
 ## Install
 
@@ -585,3 +585,18 @@ Version: 1.4.31
   (/equipslot [combat], plain and Alt+left click) are
   unchanged; `/charforever debug` now also shows each
   weapon slot's alt-type1, alt macro and cfform state.
+
+- 1.4.32: pressing Alt in combat to swap weapons froze
+  the client. The 30 dedicated swap-list row overlays no
+  longer carry secure state drivers (33 overlays x 3
+  drivers re-evaluated on every modifier press); only the
+  3 weapon-slot overlays keep the combat/modifier/form
+  drivers, and every secure Show/Hide snippet is now
+  guarded by IsShown so a rearm cannot ping-pong with
+  OnEnter. MODIFIER_STATE_CHANGED no longer calls the
+  secure template's OnEnter script from insecure code and
+  only rebuilds the hover tooltip on Shift changes --
+  a plain Alt press just dims the swap arrows. Alt+left
+  click swap/remove and the in-combat weapon swap are
+  unchanged; a swap list opened under a stationary mouse
+  arms its row when the mouse moves onto it.
