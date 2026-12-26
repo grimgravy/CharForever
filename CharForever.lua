@@ -1,10 +1,19 @@
--- CharForever 1.4.48
+-- CharForever 1.4.49
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.48"
+local VERSION = "1.4.49"
+-- 1.4.49 (Alan photo: Mounts tab showing the active
+-- pet's Health/Armor/Damage under the mount preview,
+-- "parece errado"): the Pets & Mounts Collections
+-- summary no longer shows the active pet at all --
+-- no name/level/happiness and no Health/Armor/Damage
+-- line in either the Pets or the Mounts section. That
+-- information lives on the Pet tab (1.4.46) now; the
+-- Collections detail keeps only the companion/mount
+-- counts and the click/double-click hint.
 -- 1.4.48 (Alan photo: pet stat values green): Pet tab
 -- values now color exactly like the stock 3.3.5 pet
 -- paperdoll -- white normally, green only when the
@@ -8818,54 +8827,12 @@ F.RefreshPets = function()
     end
 
     if petsSummaryText then
-        local summary = counts.CRITTER .. " companions - " ..
-            counts.MOUNT .. " mounts"
-        if UnitExists and UnitExists("pet") and UnitName("pet") then
-            local family = UnitCreatureFamily and
-                UnitCreatureFamily("pet")
-            summary = summary .. "\nActive pet: " .. UnitName("pet") ..
-                (family and (" (" .. family .. ")") or "") ..
-                " - Level " .. (UnitLevel("pet") or "?")
-            if type(GetPetHappiness) == "function" then
-                local happiness = GetPetHappiness()
-                local happinessText = happiness == 3 and "Happy" or
-                    happiness == 2 and "Content" or
-                    happiness == 1 and "Unhappy" or nil
-                if happinessText then
-                    summary = summary .. " - " .. happinessText
-                end
-            end
-            -- 1.4.34: original pet paperdoll basics for
-            -- the active hunter/warlock pet.
-            local petHealth = UnitHealthMax and
-                UnitHealthMax("pet")
-            local petArmor = nil
-            if UnitArmor then
-                local _, armorValue = UnitArmor("pet")
-                petArmor = armorValue
-            end
-            local petDamageLow, petDamageHigh = nil, nil
-            if UnitDamage then
-                petDamageLow, petDamageHigh = UnitDamage("pet")
-            end
-            if petHealth then
-                summary = summary .. "\nHealth " ..
-                    F.FormatNum(petHealth)
-                if petArmor then
-                    summary = summary .. " - Armor " ..
-                        F.FormatNum(petArmor)
-                end
-                if petDamageLow and petDamageHigh then
-                    summary = summary .. " - Damage " ..
-                        math.floor(petDamageLow) .. " - " ..
-                        math.floor(petDamageHigh)
-                end
-            end
-        else
-            summary = summary ..
-                "\nClick to preview, double-click to summon."
-        end
-        petsSummaryText:SetText(summary)
+        -- 1.4.49: no active-pet line here (its Health /
+        -- Armor / Damage under a mount preview looked
+        -- wrong); that lives on the Pet tab now.
+        petsSummaryText:SetText(counts.CRITTER ..
+            " companions - " .. counts.MOUNT .. " mounts" ..
+            "\nClick to preview, double-click to summon.")
     end
 
     local entries = {}

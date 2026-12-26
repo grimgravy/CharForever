@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.48
+Version: 1.4.49
 
 ## Install
 
@@ -228,10 +228,9 @@ Version: 1.4.48
   companions/mounts you have learned on the left. On the
   right is a large 3D preview of the selected one (drag the
   visual to rotate it; big icon as fallback), its name and
-  Active status, companion/mount counts and your active
-  hunter/warlock pet (family, level, happiness, health,
-  armor and damage, like the original pet paperdoll) when
-  you have one out, plus **Summon**/**Dismiss** and
+  Active status and companion/mount counts (your active
+  hunter/warlock pet's health, armor and damage live on
+  the **Pet** tab, not here), plus **Summon**/**Dismiss** and
   **Random Pet** / **Random Mount** for the current tab.
   Hovering a grid icon only shows its tooltip -- it never
   changes the selection or the preview. A plain click
@@ -865,6 +864,13 @@ Version: 1.4.48
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.49: the Pets & Mounts Collections summary no
+  longer shows your active pet (name, level, happiness,
+  health, armor and damage) under the companion/mount
+  preview in either section -- that looked wrong under
+  a mount. It lives on the Pet tab now; Collections
+  keeps only the companion/mount counts and the
+  click/double-click hint.
 - 1.4.48: Pet tab stat values now color exactly like
   the stock 3.3.5 pet paperdoll -- white normally,
   green only when the API reports a positive buff
