@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.38
+Version: 1.4.39
 
 ## Install
 
@@ -73,9 +73,7 @@ Version: 1.4.38
   refuse with a chat message (weapons only). Every weapon
   that was in your bags or equipped before combat stays
   armed in the list even if bags move or the list re-sorts
-  after a swap; only a weapon first looted during combat
-  cannot be armed until combat ends (right-click it in
-  your bags to equip it).
+  after a swap.
 - Shortcuts match the original WoW 3.3.5 paperdoll defaults,
   exact modifiers only: plain **left-click** picks up / drops an
   item (drag works too), plain **right-click** uses a trinket or
@@ -721,3 +719,17 @@ Version: 1.4.38
   like stock. Alt alone, Alt+left-click, swap arrows,
   weapon swap in combat through the preset secure
   cells and every other shortcut are unchanged.
+
+- 1.4.39: weapon swap in combat through the original
+  flyout grid fixed, and the looted/bags-changed chat
+  message removed entirely (Alan). The menu's
+  Raise()/toplevel lifted the plain grid cells above the
+  preset secure cell buttons, so clicks landed on plain
+  cells that cannot equip in combat; the other weapon
+  slots' overlapping cell buttons also ate clicks. The
+  menu now sits at a fixed level below the secure cells
+  and is never raised, opening the flyout securely shows
+  only the open slot's cells, and an overlapping cell
+  button equips the labelled weapon through the open
+  slot's preset macro. The closed-sheet preset debounce
+  is shorter so a just-looted weapon is pooled sooner.

@@ -1,10 +1,10 @@
--- CharForever 1.4.38
+-- CharForever 1.4.39
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.38"
+local VERSION = "1.4.39"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -448,6 +448,16 @@ end
 -- first cell, tooltip on hover, paging past 20 cells.
 -- Internal row objects and their preset secure overlays
 -- are unchanged -- they simply sit at grid geometry.
+-- 1.4.39 (Alan: original box, but weapon swap in combat
+-- fails; remove the looted/bags-changed message): the
+-- menu Raise()/toplevel lifted plain grid cells above
+-- the preset secure overlays, and the other weapon
+-- slots' overlapping cell overlays ate clicks as noops.
+-- Menu is now fixed level 900, not toplevel, never
+-- Raised; opening the flyout securely Shows only the
+-- menu slot's cells; an overlapping cell overlay equips
+-- the labelled item via the menu slot's pooled macro;
+-- the not-armed / looted chat messages are removed.
 function F.SecureEquipMacro(slot, bag, bagSlot, combatOnly)
     if combatOnly == "nocombat" then
         -- Armor/trinket/tabard/ammo rows: never equip in
@@ -682,9 +692,13 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
                 if sheet and sheet:IsShown() and doll and
                     doll:IsShown() then
                     if not self:IsShown() then self:Show() end
-                    if newstate == "alt" or
+                    local menu = self:GetFrameRef("menu")
+                    if (newstate == "alt" or
                         self:GetAttribute("state-cfmod") ==
-                        "alt" then
+                        "alt") and
+                        (not menu or not menu:IsShown() or
+                        menu:GetAttribute("cfslot") ==
+                        ]] .. weaponSlot .. [[) then
             ]] .. showOwnRows .. [[
                     end
                 end
@@ -705,9 +719,15 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
             -- under a stationary mouse.
             overlay:SetAttribute("_onenter", [[
                 local menu = self:GetFrameRef("menu")
-                if menu and menu:IsShown() and
-                    menu:GetAttribute("cfslot") ==
-                    self:GetAttribute("cfslot") then
+                local slot = menu and
+                    menu:GetAttribute("cfslot")
+                if menu and menu:IsShown() and slot and
+                    slot >= 16 and slot <= 18 then
+                    -- 1.4.39: stay shown for any weapon
+                    -- flyout; PreClick equips the labelled
+                    -- item for the menu slot even when this
+                    -- overlay belongs to another weapon
+                    -- slot whose grid overlaps.
                     if not self:IsShown() then self:Show() end
                 elseif self:IsShown() then
                     self:Hide()
@@ -756,18 +776,28 @@ function F.WrapSecureEquipPreClick(overlay, rowSlot)
             local menu = self:GetFrameRef("menu")
             local row = self:GetFrameRef("row")
             local macro
+            local menuSlot = menu and
+                menu:GetAttribute("cfslot")
             if button == "LeftButton" and menu and
-                menu:IsShown() and
-                menu:GetAttribute("cfslot") ==
-                self:GetAttribute("cfslot") and
+                menu:IsShown() and menuSlot and
+                menuSlot >= 16 and menuSlot <= 18 and
                 menu:GetAttribute("cfscroll") == "0" and
                 row then
-                if self:GetAttribute("cfhasitem") == 1 and
+                if menuSlot ==
+                    self:GetAttribute("cfslot") and
+                    self:GetAttribute("cfhasitem") == 1 and
                     row:GetAttribute("cflink") ==
                     self:GetAttribute("cfexpectedlink") then
                     macro = self:GetAttribute("cfcoordmacro")
                 else
-                    local wslot = self:GetFrameRef("wslot")
+                    -- 1.4.39: an overlapping row overlay
+                    -- from another weapon slot (all three
+                    -- grids overlap) still equips the
+                    -- labelled item, via the menu slot's
+                    -- pooled preset macro.
+                    local wslot = self:GetFrameRef(
+                        "wslot" .. menuSlot) or
+                        self:GetFrameRef("wslot")
                     local id = row:GetAttribute("cfitemid")
                     if wslot and id and id ~= "" then
                         macro = wslot:GetAttribute(
@@ -1043,7 +1073,7 @@ function F.ScheduleWeaponPreset()
         timer:Hide()
         F.weaponPresetTimer = timer
     end
-    F.weaponPresetAt = GetTime() + 0.35
+    F.weaponPresetAt = GetTime() + 0.1 -- 1.4.39: shorter, so a just-looted weapon is pooled before combat
     F.weaponPresetTimer:Show()
 end
 
@@ -1272,10 +1302,10 @@ function F.EquipClick(button, mouseButton)
             -- sheet was moved during combat, or no bag
             -- alternative was preset). A modifier tap or
             -- form change re-arms it securely.
-            F.Print("Weapon swap is not armed here: " ..
-                "press Alt, then left-click the weapon " ..
-                "slot, or right-click the weapon " ..
-                "in your bags.")
+            -- 1.4.39: no chat message here (Alan). The
+            -- preset secure overlay / flyout cells are
+            -- the swap path; a plain slot click that
+            -- reaches here simply does nothing.
         else
             F.Print("You cannot change armor in combat. " ..
                 "Weapons only.")
@@ -1394,12 +1424,10 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
         -- secure attribute may be created for until
         -- combat ends. Point at the paths that still
         -- work instead of looping back to this list.
-        F.Print("That weapon entered your bags during " ..
-            "combat, so it cannot be armed until combat " ..
-            "ends: right-click it in your bags to equip " ..
-            "it, or left-click the weapon slot to swap " ..
-            "the best preset alternative.")
-        F.CloseSwapMenu()
+        -- 1.4.39: no chat message here (Alan: remove
+        -- that message entirely). Preset flyout cells
+        -- swap through their secure overlays and never
+        -- reach this plain path.
         return false
     end
     -- Out of combat, equip directly by link into the exact
@@ -1541,7 +1569,13 @@ function F.CreateSwapMenu()
     swapMenu:SetWidth(49)
     swapMenu:SetHeight(54)
     swapMenu:SetFrameStrata("FULLSCREEN_DIALOG")
-    swapMenu:SetToplevel(true)
+    -- 1.4.39: NOT toplevel and a fixed level below the
+    -- secure cell overlays (1010/1011). Raise()/toplevel
+    -- lifted the plain grid cells above the preset
+    -- secure overlays, so clicks landed on the plain
+    -- cell, which cannot equip in combat.
+    swapMenu:SetToplevel(false)
+    swapMenu:SetFrameLevel(900)
     swapMenu:Hide()
     tinsert(UISpecialFrames, "CharForeverSwapMenu")
     -- Esc closes only this menu, not the sheet behind it,
@@ -1740,31 +1774,44 @@ function F.CreateSwapMenu()
             -- name macro for this item (1.4.37: bags
             -- changed / list re-sorted in combat).
             local function RowMatches()
+                -- 1.4.39: match against the MENU slot, not
+                -- this overlay's slot: the three weapon
+                -- grids overlap, and whichever armed
+                -- overlay is on top must equip the
+                -- labelled item for the open flyout.
                 if not (swapMenu and swapMenu:IsShown() and
-                    swapSlot == slot and row.link and
+                    F.IsWeaponSlot(swapSlot) and row.link and
                     swapMenu:GetAttribute("cfscroll") ==
                     "0") then
                     return false
                 end
-                if overlay.expectedLink == row.link then
+                if swapSlot == slot and
+                    overlay.expectedLink == row.link then
                     return true
                 end
                 local id = string.match(row.link,
                     "item:(%d+)")
                 return id and F.weaponPool and
-                    F.weaponPool[slot] and
-                    F.weaponPool[slot][id] and true or false
+                    F.weaponPool[swapSlot] and
+                    F.weaponPool[swapSlot][id] and true or false
             end
             if secureWeaponButtons[slot] then
                 overlay:SetFrameRef("wslot",
                     secureWeaponButtons[slot])
+            end
+            for weaponSlot = 16, 18 do
+                if secureWeaponButtons[weaponSlot] then
+                    overlay:SetFrameRef(
+                        "wslot" .. weaponSlot,
+                        secureWeaponButtons[weaponSlot])
+                end
             end
             -- HookScript, not SetScript: the enter/leave
             -- template's own OnEnter/OnLeave scripts run
             -- the secure _onenter/_onleave snippets.
             overlay:HookScript("OnEnter", function()
                 if swapMenu and swapMenu:IsShown() and
-                    swapSlot == slot and row.link then
+                    F.IsWeaponSlot(swapSlot) and row.link then
                     local onEnter = row:GetScript("OnEnter")
                     if onEnter then onEnter(row) end
                 else
@@ -1777,7 +1824,7 @@ function F.CreateSwapMenu()
             overlay:SetScript("PreClick",
                 function(self, mouseButton)
                     if not (swapMenu and swapMenu:IsShown() and
-                        swapSlot == slot) then
+                        F.IsWeaponSlot(swapSlot)) then
                         return
                     end
                     if F.IsPlainLeftClick(mouseButton) or
@@ -1787,14 +1834,14 @@ function F.CreateSwapMenu()
                             -- attributes): the swap check
                             -- must expect the clicked item,
                             -- not the preset row's item.
-                            self.targetSlot = slot
+                            self.targetSlot = swapSlot
                             self.bag, self.bagSlot =
                                 row.bag, row.bagSlot
                             self.expectedLink = row.link
                             F.SecureEquipPreClick(self)
                         elseif row.link then
                             F.EquipBagItem(row.bag, row.bagSlot,
-                                slot, row.link)
+                                swapSlot, row.link)
                         end
                     elseif mouseButton == "LeftButton" and
                         row.link then
@@ -1887,6 +1934,39 @@ function F.CreateSwapMenu()
                 arrow.cfRearmWrapped = ok and true or nil
             end
         end
+    end
+    -- 1.4.39: opening the flyout securely Shows only the
+    -- menu slot's preset cells and Hides the other weapon
+    -- slots' cells (their grids overlap this one and ate
+    -- clicks as noops). A weapon-slot overlay is the
+    -- secure handler; it already holds w<slot>r<i> refs
+    -- to every cell. Insecure code cannot Show/Hide these
+    -- secure frames in combat, hence the wrap.
+    local menuHandler = secureWeaponButtons[16] or
+        secureWeaponButtons[17] or secureWeaponButtons[18]
+    if menuHandler and not swapMenu.cfRowsWrapped and
+        type(menuHandler.WrapScript) == "function" then
+        local ok = pcall(function()
+            menuHandler:WrapScript(swapMenu, "OnShow", [[
+                local menu = self:GetFrameRef("menu")
+                local slot = menu and
+                    menu:GetAttribute("cfslot")
+                for s = 16, 18 do
+                    for i = 1, 10 do
+                        local row = self:GetFrameRef(
+                            "w" .. s .. "r" .. i)
+                        if row and s == slot and
+                            not row:IsShown() then
+                            row:Show()
+                        elseif row and s ~= slot and
+                            row:IsShown() then
+                            row:Hide()
+                        end
+                    end
+                end
+            ]])
+        end)
+        swapMenu.cfRowsWrapped = ok and true or nil
     end
 end
 
@@ -2425,7 +2505,9 @@ function F.OpenSwapMenu(slot, anchor, side, altHover)
     end
     swapCatcher:Show()
     swapMenu:Show()
-    swapMenu:Raise()
+    -- No Raise() (1.4.39): it lifted plain cells above
+    -- the preset secure overlays. Fixed level 900 set
+    -- at creation keeps cells below overlays 1010/1011.
     -- Keep the flyout on screen vertically; like
     -- stock it may extend below the sheet (weapons).
     local menuTop = swapMenu:GetTop()
