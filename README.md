@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.32
+Version: 1.4.33
 
 ## Install
 
@@ -600,3 +600,11 @@ Version: 1.4.32
   click swap/remove and the in-combat weapon swap are
   unchanged; a swap list opened under a stationary mouse
   arms its row when the mouse moves onto it.
+
+- 1.4.33: the "Place In Bags" button icon is now
+  exactly like the BagForever Bags title icon (the
+  original backpack): INV_Misc_Bag_08 cropped
+  0.08-0.92, inset inside a 34x34 frame with the gold
+  minimap tracking ring over it. The button and swap
+  menu grew 8px to fit it; behavior unchanged.
+

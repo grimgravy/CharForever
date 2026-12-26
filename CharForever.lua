@@ -1,10 +1,10 @@
--- CharForever 1.4.32
+-- CharForever 1.4.33
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.32"
+local VERSION = "1.4.33"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -1330,7 +1330,7 @@ function F.CreateSwapMenu()
     -- click a slot (or its swap arrow) opens this list;
     -- this button unequips the item into the bags.
     swapPlaceButton = CreateFrame("Button", nil, swapMenu)
-    swapPlaceButton:SetHeight(26)
+    swapPlaceButton:SetHeight(34)
     swapPlaceButton:SetPoint("BOTTOMLEFT", 6, 6)
     swapPlaceButton:SetPoint("BOTTOMRIGHT", -28, 6)
     swapPlaceButton:SetBackdrop({
@@ -1341,17 +1341,33 @@ function F.CreateSwapMenu()
     })
     swapPlaceButton:SetBackdropColor(0.09, 0.06, 0.04, 1)
     swapPlaceButton:SetBackdropBorderColor(0.48, 0.38, 0.19, 1)
-    swapPlaceButton.icon = swapPlaceButton:CreateTexture(nil,
+    -- Icon exactly like the BagForever Bags title icon
+    -- (and the original backpack): INV_Misc_Bag_08
+    -- cropped 0.08-0.92 to hide the square icon border,
+    -- inset 8 inside a 34x34 frame, gold minimap
+    -- tracking ring over it.
+    local placeIconFrame = CreateFrame("Frame", nil,
+        swapPlaceButton)
+    placeIconFrame:EnableMouse(false)
+    placeIconFrame:SetWidth(34)
+    placeIconFrame:SetHeight(34)
+    placeIconFrame:SetPoint("LEFT", 2, 0)
+    swapPlaceButton.icon = placeIconFrame:CreateTexture(nil,
         "ARTWORK")
-    swapPlaceButton.icon:SetWidth(18)
-    swapPlaceButton.icon:SetHeight(18)
-    swapPlaceButton.icon:SetPoint("LEFT", 6, 0)
+    swapPlaceButton.icon:SetPoint("TOPLEFT", 8, -8)
+    swapPlaceButton.icon:SetPoint("BOTTOMRIGHT", -8, 8)
     swapPlaceButton.icon:SetTexture(
         "Interface\\Icons\\INV_Misc_Bag_08")
     swapPlaceButton.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local placeIconRing = placeIconFrame:CreateTexture(nil,
+        "OVERLAY")
+    placeIconRing:SetAllPoints(placeIconFrame)
+    placeIconRing:SetTexture(
+        "Interface\\Minimap\\MiniMap-TrackingBorder")
+    placeIconRing:SetVertexColor(0.85, 0.70, 0.35)
     swapPlaceButton.label = swapPlaceButton:CreateFontString(
         nil, "OVERLAY", "GameFontNormal")
-    swapPlaceButton.label:SetPoint("CENTER", 10, 0)
+    swapPlaceButton.label:SetPoint("CENTER", 16, 0)
     swapPlaceButton.label:SetText("Place In Bags")
     swapPlaceButton.label:SetTextColor(1, 0.82, 0.25)
     local placeHighlight = swapPlaceButton:CreateTexture(nil,
@@ -1712,8 +1728,8 @@ function F.OpenSwapMenu(slot, anchor, side)
         end
     end
     local visible = math.min(#items, 10)
-    -- +32 for the "Place In Bags" button under the list.
-    swapMenu:SetHeight(70 + math.max(visible, 1) * 31)
+    -- +40 for the "Place In Bags" button under the list.
+    swapMenu:SetHeight(78 + math.max(visible, 1) * 31)
     if #items == 0 then
         swapEmpty:Show()
         swapScroll:Hide()
