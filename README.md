@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.23
+Version: 1.4.24
 
 ## Install
 
@@ -471,3 +471,12 @@ the list (Alt+click a list item equips it).
   **Unused** / **Show on backpack** checkboxes. Full-width
   opaque view covering the paperdoll, like Reputation and
   Skills; selected currency remembered in SavedVariables.
+
+- 1.4.24: weapon swaps in combat fixed. Alt+click (equip
+  best), the Alt flyout and the swap-arrow list now equip
+  main hand / off hand / ranged (slots 16/17/18) during
+  combat via the pickup swap (the stock drag path, same as
+  equipment sets), instead of the protected
+  `EquipItemByName` call that equipped nothing in combat
+  and ended at "Could not equip that weapon in combat."
+  Armor and tabard changes in combat stay blocked.

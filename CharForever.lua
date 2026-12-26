@@ -1,10 +1,10 @@
--- CharForever 1.4.23
+-- CharForever 1.4.24
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.23"
+local VERSION = "1.4.24"
 local ADDON = "CharForever"
 
 -- All addon functions live in this one table instead of as
@@ -498,21 +498,77 @@ function F.PutCursorItemInBags()
     return not CursorHasItem()
 end
 
+-- Pickup swap: pick the bag item up and drop it on the
+-- equipment slot, exactly like dragging it there by hand,
+-- then bag whatever the cursor holds afterwards (the item
+-- swapped out) explicitly. ClearCursor instead returns it
+-- to where it came from, which can swap it straight back.
+-- Only runs while that bag slot still holds the item we
+-- meant to equip.
+function F.PickupEquipBagItem(bag, bagSlot, slot, link)
+    if not bag or not bagSlot then return false end
+    if link and GetContainerItemLink(bag, bagSlot) ~= link then
+        return false
+    end
+    if CursorHasItem() then ClearCursor() end
+    if CursorHasItem() then return false end
+    PickupContainerItem(bag, bagSlot)
+    if not CursorHasItem() then return false end
+    PickupInventoryItem(slot)
+    -- If the cursor still holds the item we meant to equip,
+    -- the swap was refused (global cooldown, locked item,
+    -- no room for the off hand a two-hander displaces...):
+    -- put it back in the bags and report failure. Otherwise
+    -- the cursor holds the swapped-out item, or nothing when
+    -- the slot was empty, and the equip went through even if
+    -- the equipped link has not refreshed yet.
+    local kind, _, cursorLink = GetCursorInfo()
+    local refused = kind == "item" and link and
+        cursorLink == link and
+        GetInventoryItemLink("player", slot) ~= link
+    if CursorHasItem() then
+        if not F.PutCursorItemInBags() then
+            ClearCursor()
+        end
+    end
+    if refused then return false end
+    if link then
+        return GetInventoryItemLink("player", slot) == link or
+            GetContainerItemLink(bag, bagSlot) ~= link
+    end
+    return GetInventoryItemTexture("player", slot) and true or false
+end
+
 function F.EquipBagItem(bag, bagSlot, slot, link)
     if not slot then return false end
     if InCombatLockdown() and not F.IsWeaponSlot(slot) then
         F.Print("You cannot change armor in combat. Weapons only.")
         return false
     end
-    -- Equip directly by link into the exact slot first. The old
-    -- pickup swap (PickupContainerItem + PickupInventoryItem +
-    -- ClearCursor) could silently do nothing / undo itself:
-    -- after the swap the cursor holds the previously equipped
-    -- item, and ClearCursor returns it to where it came from,
-    -- which can swap the old item straight back. EquipItemByName
-    -- with a slot also lands rings/trinkets/weapons in the slot
-    -- that was clicked, in and out of combat (weapon swap is
-    -- allowed in combat; armor is guarded above).
+    if InCombatLockdown() then
+        -- Weapon slots 16/17/18 only (guard above).
+        -- EquipItemByName is a protected call: from addon
+        -- code in combat it equips nothing, which is why
+        -- every Alt+click / flyout / swap-list weapon swap
+        -- in combat used to end at "Could not equip that
+        -- weapon in combat." A SecureActionButton cannot
+        -- fix the dynamic flyout/list either: its item
+        -- attribute, position and mouse state are protected
+        -- and cannot be set when the flyout opens in combat.
+        -- The pickup swap is the stock drag path (the same
+        -- one equipment sets already use for weapons in
+        -- combat) and the client allows it for weapon slots.
+        local equipped = F.PickupEquipBagItem(bag, bagSlot,
+            slot, link)
+        if not equipped then
+            F.Print("Could not equip that weapon in combat.")
+        end
+        F.CloseSwapMenu()
+        return equipped
+    end
+    -- Out of combat, equip directly by link into the exact
+    -- slot first: EquipItemByName with a slot lands
+    -- rings/trinkets/weapons in the slot that was clicked.
     if link then
         EquipItemByName(link, slot)
         if GetInventoryItemLink("player", slot) == link then
@@ -520,30 +576,9 @@ function F.EquipBagItem(bag, bagSlot, slot, link)
             return true
         end
     end
-    if InCombatLockdown() then
-        F.Print("Could not equip that weapon in combat.")
-        F.CloseSwapMenu()
-        return false
-    end
-    -- Fallback pickup swap, only while that bag slot still
-    -- holds the item we meant to equip.
-    if bag and bagSlot and
-        (not link or GetContainerItemLink(bag, bagSlot) == link) then
-        if CursorHasItem() then ClearCursor() end
-        PickupContainerItem(bag, bagSlot)
-        if CursorHasItem() then
-            PickupInventoryItem(slot)
-        end
-        if CursorHasItem() then
-            -- Cursor now holds the previously equipped item.
-            if not F.PutCursorItemInBags() then
-                ClearCursor()
-            end
-        end
-    end
+    local equipped = F.PickupEquipBagItem(bag, bagSlot, slot, link)
     F.CloseSwapMenu()
-    return link and
-        GetInventoryItemLink("player", slot) == link or false
+    return equipped
 end
 
 function F.GetSwapRow(index)
