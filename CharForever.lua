@@ -1,10 +1,28 @@
--- CharForever 1.4.56
+-- CharForever 1.4.57
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.56"
+local VERSION = "1.4.57"
+-- 1.4.57 (Alan photo: Father Winter's Helper white /
+-- untextured in the Pets & Mounts preview, with the HD
+-- patch installed): the baked NPC texture for that
+-- companion exists in the HD patch, so the white model
+-- is the preview frame, not a missing texture. A plain
+-- PlayerModel:SetCreature does not compose the baked
+-- CreatureDisplayInfoExtra texture for companions whose
+-- display is a character model (gnome helper), leaving
+-- it white. The Pets & Mounts preview now uses a
+-- DressUpModel (which composes character/NPC textures)
+-- with the same SetCreature call, falling back to
+-- PlayerModel if DressUpModel is unavailable. Click to
+-- preview, double-click to summon, drag to rotate and
+-- the icon fallback are unchanged. Needs Alan's in-game
+-- test: Father Winter's Helper should show green/red
+-- clothes instead of white; if still white, summon it
+-- in the world to tell preview apart from the patch,
+-- and /charforever debug prints the preview model type.
 -- 1.4.56 (Alan photo: nameplates on for friendly
 -- units and enemy units/pets/guardians/totems --
 -- how do the addons behave in combat with that on):
@@ -8828,8 +8846,11 @@ end
 
 -- Visual preview at the top of the Pets & Mounts tab: a 3D
 -- model of the selected companion/mount when the client can
--- show one (PlayerModel:SetCreature, guarded), with the big
--- icon as fallback, plus name, status and Summon/Dismiss.
+-- show one (DressUpModel:SetCreature, guarded -- 1.4.57,
+-- a plain PlayerModel left character-model companions
+-- like Father Winter's Helper white/untextured), with the
+-- big icon as fallback, plus name, status and
+-- Summon/Dismiss.
 function F.UpdatePetPreview(entry, kind)
     if not F.petPreview then return end
     local preview = F.petPreview
@@ -9477,10 +9498,27 @@ function F.CreatePetsPanel(parent)
     preview.icon:SetHeight(96)
     preview.icon:SetPoint("CENTER", preview, "CENTER", 0, 0)
     preview.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    local okModel, model = pcall(CreateFrame, "PlayerModel",
+    -- 1.4.57: DressUpModel first -- it composes the baked
+    -- NPC texture for character-model companions (Father
+    -- Winter's Helper was white on a plain PlayerModel).
+    -- Fall back to PlayerModel if it cannot be created or
+    -- has no SetCreature, so the preview never regresses
+    -- to icon-only on a client without it.
+    local okModel, model = pcall(CreateFrame, "DressUpModel",
         nil, preview)
+    local modelType = "DressUpModel"
+    if not okModel or not model or not model.SetCreature then
+        if okModel and model then
+            model:Hide()
+            model:EnableMouse(false)
+        end
+        okModel, model = pcall(CreateFrame, "PlayerModel",
+            nil, preview)
+        modelType = "PlayerModel"
+    end
     if okModel and model then
         preview.model = model
+        preview.modelType = modelType
         model:SetPoint("TOPLEFT", preview, "TOPLEFT", 4, -4)
         model:SetPoint("BOTTOMRIGHT", preview,
             "BOTTOMRIGHT", -4, 4)
@@ -11911,7 +11949,12 @@ SlashCmdList["CHARFOREVER"] = function(msg)
     elseif msg == "debug" then
         F.Print("Version " .. VERSION .. " shown=" ..
             tostring(frame and frame:IsShown()) ..
-            " lockdown=" .. tostring(InCombatLockdown()))
+            " lockdown=" .. tostring(InCombatLockdown()) ..
+            " petPreviewModel=" ..
+            tostring(F.petPreview and
+                F.petPreview.modelType) ..
+            " petPreviewKey=" ..
+            tostring(F.petPreviewModelKey))
         for _, slot in ipairs({ 13, 14, 19 }) do
             local overlay = secureUseButtons[slot]
             local plain = equipButtons[slot]

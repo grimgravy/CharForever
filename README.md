@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.56
+Version: 1.4.57
 
 ## Install
 
@@ -877,6 +877,25 @@ Version: 1.4.56
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.57: Pets & Mounts preview white-model fix.
+  Father Winter's Helper showed completely white /
+  untextured in the preview with the HD patch
+  installed, even though its baked NPC texture exists
+  in that patch: a plain PlayerModel does not compose
+  the baked CreatureDisplayInfoExtra texture for
+  companions whose display is a character model. The
+  preview now uses a DressUpModel with the same
+  SetCreature call (falling back to PlayerModel if
+  unavailable). Click to preview, double-click to
+  summon, drag to rotate and the icon fallback are
+  unchanged. Replace CharForever.lua AND
+  CharForever.toc (keep the media folder) and /reload,
+  then check Father Winter's Helper in Pets & Mounts:
+  it should show its colored clothes instead of white.
+  If it is still white, summon it in the world (white
+  there too means the installed HD MPQ, not the
+  preview) and send the /charforever debug line, which
+  now prints the preview model type.
 - 1.4.56: combat refresh audit, checked against
   nameplates on for friendly units and enemy
   units/pets/guardians/totems. CharForever does not
