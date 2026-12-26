@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.46
+Version: 1.4.47
 
 ## Install
 
@@ -141,7 +141,9 @@ Version: 1.4.46
   GearScore, armor, guild and rank, hearthstone bind location,
   gold), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
 - Tabs at the top right: Character, Equipment Sets, Titles,
-  Skills, Pet, Pets & Mounts, Reputation and Currency.
+  Skills, Pet (Hunter, Warlock, Mage and Death Knight only,
+  like the stock 3.3.5 sheet), Pets & Mounts, Reputation
+  and Currency. Other classes have no Pet tab.
 - Pet tab for your active Hunter pet, Warlock demon, Mage
   Water Elemental or Death Knight ghoul, like the stock pet
   paperdoll: full-width view covering the paperdoll with a
@@ -294,7 +296,8 @@ Version: 1.4.46
 - `/charforever sets` — open the Equipment Sets tab
 - `/charforever titles` — open the Titles tab
 - `/charforever skills` — open the Skills tab
-- `/charforever pet` — open the active Pet tab
+- `/charforever pet` — open the active Pet tab (Hunter,
+  Warlock, Mage and Death Knight only)
 - `/charforever pets` — open the Pets & Mounts tab on Pets
 - `/charforever mounts` — open the Pets & Mounts tab on Mounts
 - `/charforever default` — open the original character window
@@ -861,6 +864,12 @@ Version: 1.4.46
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.47: the Pet tab now exists only for Hunter,
+  Warlock, Mage and Death Knight, like the stock
+  3.3.5 pet paperdoll. Other classes get no Pet tab
+  button or panel (the remaining tabs close the gap),
+  and a saved Pet tab or `/charforever pet` falls back
+  to Character.
 - 1.4.46: new Pet tab for the active pet (Alan's
   Devilsaur photo: "faltou essa tabela para quem usa
   hunter warlock mage"), like the stock pet paperdoll:

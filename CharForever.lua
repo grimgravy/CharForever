@@ -1,10 +1,17 @@
--- CharForever 1.4.46
+-- CharForever 1.4.47
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.46"
+local VERSION = "1.4.47"
+-- 1.4.47 (Alan: "essa tabela tem que ser para essas
+-- classes como do padrao de wow 3.3.5"): the Pet tab
+-- now exists only for Hunter, Warlock, Mage and Death
+-- Knight, like the stock 3.3.5 pet paperdoll classes.
+-- Other classes get no Pet tab button or panel (the
+-- remaining tabs close the gap), and a saved tab or
+-- /charforever pet falls back to Character.
 -- 1.4.46 (Alan photo: Devilsaur pet sheet, "faltou
 -- essa tabela para quem usa hunter warlock mage"):
 -- new Pet tab for the active Hunter pet, Warlock
@@ -178,6 +185,16 @@ function F.GetDB()
     if db.sidePanelOpen == nil then db.sidePanelOpen = true end
     if db.petsSection ~= "MOUNT" then db.petsSection = "CRITTER" end
     return db
+end
+
+-- Stock 3.3.5 pet paperdoll classes only (Alan
+-- 1.4.47): Hunter pet, Warlock demon, Mage Water
+-- Elemental and Death Knight ghoul. Every other class
+-- has no Pet tab at all, like the default sheet.
+function F.HasPetTab()
+    local _, class = UnitClass("player")
+    return class == "HUNTER" or class == "WARLOCK" or
+        class == "MAGE" or class == "DEATHKNIGHT"
 end
 
 function F.Round(value, digits)
@@ -6415,6 +6432,9 @@ function F.UpdatePaperdollVisibility()
 end
 
 function F.SelectTab(tab, keepSidePanel)
+    if tab == "pet" and not F.HasPetTab() then
+        tab = "character"
+    end
     currentTab = tab
     F.GetDB().tab = tab
     if not keepSidePanel and not F.GetDB().sidePanelOpen then
@@ -10296,24 +10316,37 @@ function F.CreateMainFrame()
         F.RefreshModel()
     end, "Reset view")
 
-    -- Right: tabs + panels.
+    -- Right: tabs + panels. The Pet tab button exists
+    -- only for the stock pet classes; without it the
+    -- row starts one slot further right so no gap is
+    -- left where it would have been.
+    local tabX = F.HasPetTab() and -286 or -254
     F.CreateTabButton(frame, "character",
-        "Interface\\Icons\\INV_Misc_Head_Human_01", -286, "Character")
+        "Interface\\Icons\\INV_Misc_Head_Human_01", tabX, "Character")
+    tabX = tabX + 32
     F.CreateTabButton(frame, "sets",
         "Interface\\PaperDollInfoFrame\\UI-GearManager-Button",
-        -254, "Equipment Sets")
+        tabX, "Equipment Sets")
+    tabX = tabX + 32
     F.CreateTabButton(frame, "titles",
-        "Interface\\Icons\\INV_Misc_Book_09", -222, "Titles")
+        "Interface\\Icons\\INV_Misc_Book_09", tabX, "Titles")
+    tabX = tabX + 32
     F.CreateTabButton(frame, "skills",
-        "Interface\\Icons\\Trade_Engineering", -190, "Skills")
-    F.CreateTabButton(frame, "pet",
-        "Interface\\Icons\\Ability_Hunter_BeastCall", -158, "Pet")
+        "Interface\\Icons\\Trade_Engineering", tabX, "Skills")
+    tabX = tabX + 32
+    if F.HasPetTab() then
+        F.CreateTabButton(frame, "pet",
+            "Interface\\Icons\\Ability_Hunter_BeastCall", tabX, "Pet")
+        tabX = tabX + 32
+    end
     F.CreateTabButton(frame, "pets",
-        "Interface\\Icons\\INV_Box_PetCarrier_01", -126, "Pets & Mounts")
+        "Interface\\Icons\\INV_Box_PetCarrier_01", tabX, "Pets & Mounts")
+    tabX = tabX + 32
     F.CreateTabButton(frame, "reputation",
-        "Interface\\Icons\\INV_Misc_Note_01", -94, "Reputation")
+        "Interface\\Icons\\INV_Misc_Note_01", tabX, "Reputation")
+    tabX = tabX + 32
     F.CreateTabButton(frame, "currency",
-        "Interface\\Icons\\INV_Misc_Coin_01", -62, "Currency")
+        "Interface\\Icons\\INV_Misc_Coin_01", tabX, "Currency")
 
     local statsPanel
     statsPanel, statsScroll, statsChild =
@@ -10327,7 +10360,9 @@ function F.CreateMainFrame()
     panels.titles = F.CreateTitlesPanel(frame)
     panels.skills = F.CreateSkillsPanel(frame)
     panels.pets = F.CreatePetsPanel(frame)
-    panels.pet = F.CreateActivePetPanel(frame)
+    if F.HasPetTab() then
+        panels.pet = F.CreateActivePetPanel(frame)
+    end
     F.ApplySidePanel(F.GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
@@ -10825,7 +10860,14 @@ SlashCmdList["CHARFOREVER"] = function(msg)
     elseif msg == "skills" or msg == "skill" then
         F.ToggleCharForever("skills")
     elseif msg == "pet" then
-        F.ToggleCharForever("pet")
+        if F.HasPetTab() then
+            F.ToggleCharForever("pet")
+        else
+            F.Print("The Pet tab is only for Hunter, " ..
+                "Warlock, Mage and Death Knight, " ..
+                "like the stock sheet.")
+            F.ToggleCharForever("character")
+        end
     elseif msg == "pets" or msg == "companions" then
         F.OpenPetsSection("CRITTER")
     elseif msg == "mounts" or msg == "mount" then
