@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.27
+Version: 1.4.28
 
 ## Install
 
@@ -48,10 +48,12 @@ Version: 1.4.27
   that slot, icon + quality-colored name, scrollable; plain
   **left-click** an item to equip it. Works on empty slots too.
   Click elsewhere or press Esc to close. In combat only weapon
-  swaps are allowed, and a list opened before combat plain-clicks
-  its weapon in through a preset secure button; a list first
-  opened during combat cannot preset, so use the weapon slot
-  (below) or right-click the weapon in your bags.
+  swaps are allowed: weapon lists are preset out of combat
+  automatically, so a list first opened during combat (any
+  form, e.g. bear) plain-clicks its weapon in through a preset
+  secure button. Scrolling the list in combat, or bags changing
+  in combat, un-arms the affected rows (chat message) instead
+  of equipping a different weapon than the label shows.
 - Shortcuts match the original WoW 3.3.5 paperdoll defaults,
   exact modifiers only: plain **left-click** picks up / drops an
   item (drag works too), plain **right-click** uses a trinket or
@@ -74,20 +76,22 @@ Version: 1.4.27
   unequipping and equipment sets are blocked in combat (the
   pickup calls behind them can lock the weapon), as are armor
   and tabard changes, each with a chat message.
-- Weapon swap in combat: with the sheet open when combat starts,
-  plain **left-click a weapon slot** (main hand, off hand or
-  ranged) swaps in the best bag alternative through a secure
-  `/equipslot` button preset before combat and shown by a
-  `[combat]` state driver; plain-click again toggles back.
-  Out of combat the overlay is hidden, so plain click/drag on
-  the weapon slot is stock pickup. Shift/Ctrl clicks on the
-  weapon slot in combat still link / dress up / socket as above.
-  If the sheet was closed when combat started, or was moved in
-  combat, the overlay cannot be shown/re-seated until combat
-  ends, so that click explains instead; right-clicking the
-  weapon in your bags, dragging, or an action-bar macro still
-  work the stock way. Weapon swaps trigger the global cooldown
-  and cannot run during it or while the item is locked — click
+- Weapon swap in combat: plain **left-click a weapon slot**
+  (main hand, off hand or ranged) swaps in the best bag
+  alternative through a secure `/equipslot [combat]` button
+  preset out of combat; plain-click again toggles back. The
+  button stays armed (faded) while the sheet is closed, so
+  opening the sheet during combat — in any form, e.g. bear —
+  and left-clicking the weapon slot works, no modifier needed.
+  Out of combat plain click/drag on the weapon slot is stock
+  pickup, and Shift/Ctrl clicks link / dress up / socket as
+  above, in combat too. If you hovered the slot's spot while
+  the sheet was closed, tap Shift once to re-arm it, then
+  left-click; moving/scaling the sheet in combat leaves the
+  buttons at the old spot until combat ends. Right-clicking
+  the weapon in your bags or an action-bar macro still work
+  the stock way. Weapon swaps trigger the global cooldown and
+  cannot run during it or while the item is locked — click
   again a moment later.
 - The secure use buttons are separate overlays positioned over
   the trinket and tabard slots (not children of the window and
@@ -97,15 +101,14 @@ Version: 1.4.27
   blocked-action error. Tradeoffs: if you open it in combat
   after closing it out of combat, right-click item use waits
   until combat ends (the slot tooltip still works); closing it
-  in combat leaves the three invisible use overlays (and the
-  weapon-swap overlays, faded out) clickable until combat ends;
-  and moving, scaling or resetting the window in combat leaves
-  the overlays at the old spot until combat ends, when they
-  re-sync. Blizzard equipment sets cannot be created, saved,
-  renamed, deleted or equipped in combat either, and titles
-  cannot be changed in combat. A swap list synced before combat
-  leaves its invisible secure overlays clickable until combat
-  ends.
+  in combat leaves the three invisible use overlays clickable
+  until combat ends, while the faded weapon-swap overlays hide
+  themselves on hover and refuse clicks behind the closed
+  sheet/list; and moving, scaling or resetting the window in
+  combat leaves the overlays at the old spot until combat ends,
+  when they re-sync. Blizzard equipment sets cannot be created,
+  saved, renamed, deleted or equipped in combat either, and
+  titles cannot be changed in combat.
 - Stats panel with collapsible sections: General (health, power,
   movement speed, level, experience, rested, average item level,
   GearScore, armor), Base Stats (Strength, Agility, Stamina, Intellect, Spirit and Armor; effective value only, green when boosted by buffs/talents/form (Blizzard posBuff/negBuff coloring, like the default sheet), red when reduced, white otherwise), Melee (Damage, Speed, Attack Power, Hit Rating with %, Crit Chance, Expertise, Haste Rating with % and Armor Penetration with %, like the default sheet; Melee Damage (colored from the physical bonus plus the Attack Power and Strength/Agility buffs behind it, so it goes green with the buff), Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise), Ranged (Damage, Speed, Attack Power, Hit Rating with % and Crit Chance; Damage, Attack Power and Crit Chance green when boosted by buffs, red when reduced, white otherwise; long stat labels such as Armor Penetration shrink to fit instead of truncating), Spell, Defense (Armor green when boosted, Defense, Dodge, Parry, Block, Block Value and Resilience) and Resistances (Holy, Fire, Nature, Frost, Shadow and Arcane, each with its school icon and value green when boosted by buffs, red when reduced, white otherwise, like the default sheet). Hover any stat row for an exact Blizzard-style tooltip with live values, like the default character sheet: Armor shows physical damage reduction %, Mana Regen shows not-casting and while-casting per 5 seconds, Bonus Damage/Healing show the exact amount, and dodge/parry/block/resilience, spell hit/crit/haste and base stats show what they give you. Updates live as gear and stats change.
@@ -520,3 +523,18 @@ Version: 1.4.27
   alternative through the preset secure button (sheet must
   be open when combat starts); a swap list opened before
   combat plain-clicks its weapon in the same way.
+
+- 1.4.28: weapon swap in combat works when the sheet is
+  opened during combat (Alan, bear form): weapon-slot
+  secure buttons stay armed faded while the sheet is
+  closed, with secure hover/state/click snippets that
+  hide/refuse clicks behind the closed sheet and re-arm
+  on combat, modifier or form changes, so plain
+  left-click swaps with no modifier. Weapon swap-arrow
+  lists are preset out of combat automatically (10
+  visible rows per weapon slot), so a list first opened
+  in combat plain-clicks its weapon in; scrolled or
+  bag-changed rows refuse instead of equipping a
+  different weapon than the label shows. Stock
+  shortcuts unchanged; `/charforever debug` also shows
+  preset swap-list rows.
