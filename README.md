@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.58
+Version: 1.4.59
 
 ## Install
 
@@ -240,7 +240,10 @@ Version: 1.4.58
   **Search** box filtering by name, and an icon grid of the
   companions/mounts you have learned on the left. On the
   right is a large 3D preview of the selected one (drag the
-  visual to rotate it; big icon as fallback), its name and
+  visual to rotate it; big icon as fallback; a summoned
+  companion previews from its live unit, so the Winter
+  helpers show in color once summoned instead of white),
+  its name and
   Active status and companion/mount counts (your active
   hunter/warlock pet's health, armor and damage live on
   the **Pet** tab, not here), plus **Summon**/**Dismiss** and
@@ -877,6 +880,24 @@ Version: 1.4.58
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.59: colored companion preview workaround. Father
+  Winter's Helper and Winter's Little Helper preview
+  white through SetCreature with the HD patch (the plain
+  PlayerModel does not composite their baked NPC
+  texture). When the selected companion is summoned and
+  the live "pet" unit really is that companion (name
+  checked, so a Hunter/Warlock combat pet is never shown
+  instead), the preview now uses SetUnit("pet") and
+  renders the live unit in color; every other case keeps
+  the plain SetCreature preview. The two helpers show
+  "Summon for color" while not summoned, and
+  /charforever debug prints petPreviewSource=
+  (unit/creature/icon). Nothing is summoned
+  automatically: click previews, double-click or Summon
+  summons, then the preview turns colored. Replace
+  CharForever.lua AND CharForever.toc (keep the media
+  folder) and /reload, summon a helper, and check the
+  preview plus the debug line.
 - 1.4.58: revert of 1.4.57. The Pets & Mounts preview
   is back to a plain PlayerModel with SetCreature,
   exactly as before the DressUpModel change. Click to

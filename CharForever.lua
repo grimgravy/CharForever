@@ -1,10 +1,29 @@
--- CharForever 1.4.58
+-- CharForever 1.4.59
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.58"
+local VERSION = "1.4.59"
+-- 1.4.59: colored companion preview workaround for
+-- character-model companions (Father Winter's Helper
+-- and Winter's Little Helper render white through
+-- SetCreature with the HD patch, because the plain
+-- PlayerModel does not composite their baked NPC
+-- texture). When the selected companion is summoned
+-- and the live "pet" unit really is that companion
+-- (name checked, so a Hunter/Warlock combat pet is
+-- never shown instead), the preview now uses
+-- PlayerModel:SetUnit("pet"), which renders the
+-- live unit with its baked texture in color. Every
+-- other case keeps the plain SetCreature preview
+-- from 1.4.58; the two helpers show a "Summon for
+-- color" hint while not summoned, and
+-- /charforever debug prints petPreviewSource=
+-- (unit/creature/icon) so Alan's test says which
+-- path ran. Click to preview, double-click to
+-- summon, drag to rotate and the icon fallback are
+-- unchanged; nothing is summoned automatically.
 -- 1.4.58: revert of 1.4.57 at Alan's request. The
 -- Pets & Mounts preview is back to a plain PlayerModel
 -- with SetCreature, exactly as before 1.4.57; the
@@ -8834,9 +8853,16 @@ end
 
 -- Visual preview at the top of the Pets & Mounts tab: a 3D
 -- model of the selected companion/mount when the client can
--- show one (PlayerModel:SetCreature, guarded), with the
--- big icon as fallback, plus name, status and
--- Summon/Dismiss.
+-- show one, with the big icon as fallback, plus name,
+-- status and Summon/Dismiss. Normally the model is
+-- PlayerModel:SetCreature (guarded). 1.4.59: a summoned
+-- companion whose live "pet" unit is that same companion
+-- (name checked) previews through SetUnit("pet") instead,
+-- so character-model companions whose baked texture
+-- SetCreature leaves white (the two Winter helpers with
+-- the HD patch) show in color once summoned. A combat
+-- pet on the "pet" unit never matches by name here, so
+-- it is never shown in a companion's place.
 function F.UpdatePetPreview(entry, kind)
     if not F.petPreview then return end
     local preview = F.petPreview
@@ -8848,6 +8874,7 @@ function F.UpdatePetPreview(entry, kind)
         "Interface\\Icons\\INV_Box_PetCarrier_01"
     if not entry then
         F.petPreviewModelKey = nil
+        F.petPreviewSource = "icon"
         preview.icon:SetTexture(fallback)
         preview.icon:Show()
         if preview.model then preview.model:Hide() end
@@ -8863,24 +8890,72 @@ function F.UpdatePetPreview(entry, kind)
     end
     preview.icon:SetTexture(entry.icon or fallback)
     local modelShown = false
-    if preview.model and tonumber(entry.creatureID) and
+    F.petPreviewSource = "icon"
+    -- 1.4.59: live-unit preview for a summoned companion.
+    -- Only when the "pet" unit exists and is this very
+    -- companion (same name): with a combat pet out, the
+    -- "pet" unit is that pet, the name differs, and the
+    -- preview stays on SetCreature below.
+    local useLivePet = false
+    if not isMount and entry.summoned and preview.model and
+        preview.model.SetUnit and entry.name and
+        type(UnitExists) == "function" and
+        type(UnitName) == "function" then
+        local okExists, petExists = pcall(UnitExists, "pet")
+        if okExists and petExists then
+            local okName, petName = pcall(UnitName, "pet")
+            useLivePet = okName and petName == entry.name
+        end
+    end
+    if preview.model and
+        ((useLivePet) or
+        (tonumber(entry.creatureID) and
         tonumber(entry.creatureID) > 0 and
-        preview.model.SetCreature then
-        -- 1.4.45: only reload the creature model when the
-        -- selection actually changes. Every RefreshPets
-        -- (aura/stat bursts, search keystrokes, toggle
-        -- hover) used to SetCreature the same mount/pet
-        -- again. The key clears when the model hides
-        -- (tab/sheet close), so returning reloads it.
-        local modelKey = kind .. ":" .. entry.creatureID
+        preview.model.SetCreature)) then
+        -- 1.4.45: only reload the model when the selection
+        -- actually changes. Every RefreshPets (aura/stat
+        -- bursts, search keystrokes, toggle hover) used to
+        -- SetCreature the same mount/pet again. The key
+        -- clears when the model hides (tab/sheet close),
+        -- so returning reloads it. 1.4.59: the key also
+        -- carries the source, so summoning/dismissing the
+        -- selected companion reloads between the live
+        -- unit and the creature preview.
+        local modelKey = kind .. ":" ..
+            tostring(entry.creatureID) .. ":" ..
+            (useLivePet and "unit" or "creature")
         if F.petPreviewModelKey == modelKey and
             preview.model:IsShown() then
             modelShown = true
+            F.petPreviewSource = useLivePet and
+                "unit" or "creature"
         else
-            local ok = pcall(preview.model.SetCreature,
-                preview.model, entry.creatureID)
+            local ok, result
+            if useLivePet then
+                ok, result = pcall(preview.model.SetUnit,
+                    preview.model, "pet")
+                -- Some clients answer false when the unit
+                -- cannot be shown; fall back to the plain
+                -- creature preview then.
+                if ok and result == false and
+                    preview.model.SetCreature and
+                    tonumber(entry.creatureID) and
+                    tonumber(entry.creatureID) > 0 then
+                    useLivePet = false
+                    modelKey = kind .. ":" ..
+                        tostring(entry.creatureID) ..
+                        ":creature"
+                    ok = pcall(preview.model.SetCreature,
+                        preview.model, entry.creatureID)
+                end
+            else
+                ok = pcall(preview.model.SetCreature,
+                    preview.model, entry.creatureID)
+            end
             if ok then
                 F.petPreviewModelKey = modelKey
+                F.petPreviewSource = useLivePet and
+                    "unit" or "creature"
                 preview.model:Show()
                 if preview.model.SetFacing then
                     pcall(preview.model.SetFacing,
@@ -8910,6 +8985,14 @@ function F.UpdatePetPreview(entry, kind)
         preview.status:SetText((isMount and "Mount" or "Companion") ..
             " - Active")
         preview.status:SetTextColor(0.2, 1, 0.2)
+    elseif not isMount and
+        (tonumber(entry.creatureID) == 15698 or
+        tonumber(entry.creatureID) == 15705) then
+        -- The two Winter helpers preview white through
+        -- SetCreature with the HD patch; summoned, the
+        -- live-unit preview above shows them in color.
+        preview.status:SetText("Companion - Summon for color")
+        preview.status:SetTextColor(0.78, 0.72, 0.58)
     else
         preview.status:SetText(isMount and "Mount" or "Companion")
         preview.status:SetTextColor(0.78, 0.72, 0.58)
@@ -11918,7 +12001,9 @@ SlashCmdList["CHARFOREVER"] = function(msg)
     elseif msg == "debug" then
         F.Print("Version " .. VERSION .. " shown=" ..
             tostring(frame and frame:IsShown()) ..
-            " lockdown=" .. tostring(InCombatLockdown()))
+            " lockdown=" .. tostring(InCombatLockdown()) ..
+            " petPreviewSource=" ..
+            tostring(F.petPreviewSource))
         for _, slot in ipairs({ 13, 14, 19 }) do
             local overlay = secureUseButtons[slot]
             local plain = equipButtons[slot]
