@@ -1,10 +1,52 @@
--- CharForever 1.4.58
+-- CharForever 1.4.60
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.58"
+local VERSION = "1.4.60"
+-- 1.4.60 (Alan: heirloom / any weapon in the off
+-- hand will not swap in combat from the panel): the
+-- pooled flyout macro that arms a weapon row in
+-- combat was keyed by item ID and ran
+-- /equipslot [combat] <slot> <item NAME>. For the
+-- off hand that name lookup is ambiguous -- a
+-- one-hander (heirlooms included, quality 7 / item
+-- level 1) whose name matches the equipped main
+-- hand, or another copy in the bags, resolves to
+-- the wrong instance and the swap silently does
+-- nothing, while the main hand happened to work.
+-- Pooled macros are now keyed by the full item
+-- string from the bag link (item:id:enchant:...,
+-- colons sanitized for the secure attribute name)
+-- and run /equipslot [combat] <slot> item:...,
+-- so the exact labelled off-hand weapon equips.
+-- The exact preset row still runs its bag
+-- coordinate macro, and plain slot click, Alt
+-- flyout, Place In Bags and the click matrix are
+-- unchanged. A failed weapon preset also no
+-- longer consumes the preset signature, so the
+-- next open/hover out of combat retries instead
+-- of leaving stale rows armed for the next combat.
+-- 1.4.59: colored companion preview workaround for
+-- character-model companions (Father Winter's Helper
+-- and Winter's Little Helper render white through
+-- SetCreature with the HD patch, because the plain
+-- PlayerModel does not composite their baked NPC
+-- texture). When the selected companion is summoned
+-- and the live "pet" unit really is that companion
+-- (name checked, so a Hunter/Warlock combat pet is
+-- never shown instead), the preview now uses
+-- PlayerModel:SetUnit("pet"), which renders the
+-- live unit with its baked texture in color. Every
+-- other case keeps the plain SetCreature preview
+-- from 1.4.58; the two helpers show a "Summon for
+-- color" hint while not summoned, and
+-- /charforever debug prints petPreviewSource=
+-- (unit/creature/icon) so Alan's test says which
+-- path ran. Click to preview, double-click to
+-- summon, drag to rotate and the icon fallback are
+-- unchanged; nothing is summoned automatically.
 -- 1.4.58: revert of 1.4.57 at Alan's request. The
 -- Pets & Mounts preview is back to a plain PlayerModel
 -- with SetCreature, exactly as before 1.4.57; the
@@ -426,6 +468,21 @@ function F.ItemInfo(link)
     return name, quality, itemLevel, equipLoc, texture
 end
 
+-- Identity of one bag/equipped item instance for the
+-- pooled combat weapon macros: the full item string
+-- from its link (item:id:enchant:...) plus a
+-- colon-free key safe as a secure attribute suffix.
+-- Item name / bare item ID are not enough for the
+-- off hand: duplicate one-handers and heirlooms
+-- share both with the equipped main hand.
+function F.ItemPoolKey(link)
+    local itemString = link and
+        string.match(link, "(item:[^|]+)")
+    if not itemString then return nil, nil end
+    return (string.gsub(itemString, ":", "_")),
+        itemString
+end
+
 function F.ApplyWindowSkin(window)
     window:SetBackdrop({
         bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -740,7 +797,7 @@ end
 -- closed, the sheet shown at alpha 0 in the same
 -- execution when hidden), every weapon that was in the
 -- bags or equipped at preset time is pooled as a preset
--- name macro on the weapon-slot overlay (cfn<itemID>
+-- item-string macro on the weapon-slot overlay (cfn<key>
 -- attributes) that a row's secure PreClick snippet
 -- selects when its exact preset row no longer matches,
 -- and a weapon list opened in combat aligns the plain
@@ -1084,7 +1141,7 @@ function F.WrapSecureEquipPreClick(overlay, rowSlot)
         -- 1.4.37: exact preset row runs its coordinate
         -- macro; a row whose item moved/re-sorted in
         -- combat runs the pooled preset name macro for
-        -- that item (cfn<itemID> on the weapon-slot
+        -- that item (cfn<key> on the weapon-slot
         -- overlay, preset out of combat), so bag changes
         -- and a first swap no longer un-arm the list.
         overlay:WrapScript(overlay, "PreClick", [[
@@ -1408,7 +1465,14 @@ function F.SyncSecureWeaponButtons()
     -- not re-preset on every BAG_UPDATE.
     if F.PresetWeaponSwapOverlays then
         if open then
-            F.PresetWeaponSwapOverlays()
+            if not F.PresetWeaponSwapOverlays() then
+                -- Do not consume the signature on a
+                -- failed preset: the next open/hover
+                -- out of combat must retry, or stale
+                -- rows stay armed for the next combat.
+                F.weaponPresetSignature = nil
+                F.weaponPresetOpen = nil
+            end
         elseif F.ScheduleWeaponPreset then
             F.ScheduleWeaponPreset()
         end
@@ -2167,7 +2231,7 @@ function F.CreateSwapMenu()
             overlay:SetFrameStrata("FULLSCREEN_DIALOG")
             overlay:SetFrameLevel(1011)
             -- Armed = exact preset row, or pooled preset
-            -- name macro for this item (1.4.37: bags
+            -- item-string macro for this item (1.4.37: bags
             -- changed / list re-sorted in combat).
             local function RowMatches()
                 -- 1.4.39: match against the MENU slot, not
@@ -2185,11 +2249,11 @@ function F.CreateSwapMenu()
                     overlay.expectedLink == row.link then
                     return true
                 end
-                local id = string.match(row.link,
-                    "item:(%d+)")
-                return id and F.weaponPool and
+                local key = F.ItemPoolKey(row.link)
+                return key and F.weaponPool and
                     F.weaponPool[swapSlot] and
-                    F.weaponPool[swapSlot][id] and true or false
+                    F.weaponPool[swapSlot][key] and
+                    true or false
             end
             if secureWeaponButtons[slot] then
                 overlay:SetFrameRef("wslot",
@@ -2371,8 +2435,8 @@ end
 -- it again in the same execution (no frame renders in
 -- between, so nothing flickers), syncing each slot's
 -- overlays at the exact menu geometry with that list's
--- items and pooling each candidate as a preset name
--- macro. Called on every bag/equipment/geometry change
+-- items and pooling each candidate as a preset
+-- item-string macro. Called on every bag/equipment/geometry change
 -- out of combat, sheet open or closed (debounced while
 -- closed), so the rows are armed before combat starts
 -- regardless of whether the sheet was opened.
@@ -2415,7 +2479,7 @@ function F.PresetWeaponSwapOverlays()
             if arrow then
                 F.OpenSwapMenu(slot, arrow, arrow.side)
                 -- Pool every candidate (top 20) plus the
-                -- equipped weapon as preset name macros on
+                -- equipped weapon as preset item-string macros on
                 -- the weapon-slot overlay, so a row click in
                 -- combat equips the labelled weapon even
                 -- after bags move or the list re-sorts, and
@@ -2424,10 +2488,11 @@ function F.PresetWeaponSwapOverlays()
                 local pool = {}
                 local function PoolItem(link)
                     if not link then return end
-                    local id = string.match(link, "item:(%d+)")
-                    local name = F.ItemInfo(link)
-                    if id and name and not pool[id] then
-                        pool[id] = true
+                    local key, itemString =
+                        F.ItemPoolKey(link)
+                    if key and itemString and
+                        not pool[key] then
+                        pool[key] = itemString
                     end
                 end
                 for index = 1,
@@ -2447,20 +2512,23 @@ function F.PresetWeaponSwapOverlays()
                         "MEDIUM", 1001, true, true)
                 end
                 if slotOverlay then
-                    for id in pairs(F.weaponPool[slot] or {}) do
-                        if not pool[id] then
+                    for key in pairs(
+                        F.weaponPool[slot] or {}) do
+                        if not pool[key] then
                             slotOverlay:SetAttribute(
-                                "cfn" .. id, nil)
+                                "cfn" .. key, nil)
                         end
                     end
-                    for id in pairs(pool) do
-                        local name = F.ItemInfo(
-                            "item:" .. id)
-                        if name then
-                            slotOverlay:SetAttribute("cfn" .. id,
-                                "/equipslot [combat] " .. slot ..
-                                " " .. name)
-                        end
+                    for key, itemString in pairs(pool) do
+                        -- Exact item string, never the
+                        -- name: /equipslot 17 <name>
+                        -- resolves a duplicate/heirloom
+                        -- one-hander to the main-hand
+                        -- instance and swaps nothing.
+                        slotOverlay:SetAttribute(
+                            "cfn" .. key,
+                            "/equipslot [combat] " .. slot ..
+                            " " .. itemString)
                     end
                 end
                 F.weaponPool[slot] = pool
@@ -2479,14 +2547,16 @@ function F.PresetWeaponSwapOverlays()
     end
     F.presettingSwap = false
     F.FadeWeaponSwapOverlays()
-    F.weaponPresetDoneSignature =
-        F.WeaponPresetSignature()
+    if presetOk then
+        F.weaponPresetDoneSignature =
+            F.WeaponPresetSignature()
+    end
     if presetOk and reopenSlot and wasShown and
         reopenAnchor then
         F.OpenSwapMenu(reopenSlot, reopenAnchor,
             reopenSide, reopenAlt)
     end
-    return true
+    return presetOk and true or false
 end
 
 -- Position/preset the swap-list secure overlays over the
@@ -2571,14 +2641,13 @@ function F.SyncSecureSwapButtons()
                         row:GetBottom() and menuBottom and
                         row:GetBottom() >= menuBottom
                     if InCombatLockdown() then
-                        local id = row.link and
-                            string.match(row.link,
-                                "item:(%d+)")
+                        local key = row.link and
+                            F.ItemPoolKey(row.link)
                         local matches =
                             overlay.expectedLink == row.link or
-                            (id and F.weaponPool and
+                            (key and F.weaponPool and
                             F.weaponPool[slot] and
-                            F.weaponPool[slot][id])
+                            F.weaponPool[slot][key])
                         overlay:SetAlpha(
                             (visible and matches) and 1 or 0)
                     else
@@ -2771,8 +2840,7 @@ function F.RenderSwapFlyout()
                 item.bag, item.bagSlot, item.link
             row:SetAttribute("cflink", item.link or "")
             row:SetAttribute("cfitemid",
-                string.match(item.link or "",
-                    "item:(%d+)") or "")
+                F.ItemPoolKey(item.link) or "")
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", swapMenu, "TOPLEFT",
                 x, y)
@@ -8834,9 +8902,16 @@ end
 
 -- Visual preview at the top of the Pets & Mounts tab: a 3D
 -- model of the selected companion/mount when the client can
--- show one (PlayerModel:SetCreature, guarded), with the
--- big icon as fallback, plus name, status and
--- Summon/Dismiss.
+-- show one, with the big icon as fallback, plus name,
+-- status and Summon/Dismiss. Normally the model is
+-- PlayerModel:SetCreature (guarded). 1.4.59: a summoned
+-- companion whose live "pet" unit is that same companion
+-- (name checked) previews through SetUnit("pet") instead,
+-- so character-model companions whose baked texture
+-- SetCreature leaves white (the two Winter helpers with
+-- the HD patch) show in color once summoned. A combat
+-- pet on the "pet" unit never matches by name here, so
+-- it is never shown in a companion's place.
 function F.UpdatePetPreview(entry, kind)
     if not F.petPreview then return end
     local preview = F.petPreview
@@ -8848,6 +8923,7 @@ function F.UpdatePetPreview(entry, kind)
         "Interface\\Icons\\INV_Box_PetCarrier_01"
     if not entry then
         F.petPreviewModelKey = nil
+        F.petPreviewSource = "icon"
         preview.icon:SetTexture(fallback)
         preview.icon:Show()
         if preview.model then preview.model:Hide() end
@@ -8863,24 +8939,72 @@ function F.UpdatePetPreview(entry, kind)
     end
     preview.icon:SetTexture(entry.icon or fallback)
     local modelShown = false
-    if preview.model and tonumber(entry.creatureID) and
+    F.petPreviewSource = "icon"
+    -- 1.4.59: live-unit preview for a summoned companion.
+    -- Only when the "pet" unit exists and is this very
+    -- companion (same name): with a combat pet out, the
+    -- "pet" unit is that pet, the name differs, and the
+    -- preview stays on SetCreature below.
+    local useLivePet = false
+    if not isMount and entry.summoned and preview.model and
+        preview.model.SetUnit and entry.name and
+        type(UnitExists) == "function" and
+        type(UnitName) == "function" then
+        local okExists, petExists = pcall(UnitExists, "pet")
+        if okExists and petExists then
+            local okName, petName = pcall(UnitName, "pet")
+            useLivePet = okName and petName == entry.name
+        end
+    end
+    if preview.model and
+        ((useLivePet) or
+        (tonumber(entry.creatureID) and
         tonumber(entry.creatureID) > 0 and
-        preview.model.SetCreature then
-        -- 1.4.45: only reload the creature model when the
-        -- selection actually changes. Every RefreshPets
-        -- (aura/stat bursts, search keystrokes, toggle
-        -- hover) used to SetCreature the same mount/pet
-        -- again. The key clears when the model hides
-        -- (tab/sheet close), so returning reloads it.
-        local modelKey = kind .. ":" .. entry.creatureID
+        preview.model.SetCreature)) then
+        -- 1.4.45: only reload the model when the selection
+        -- actually changes. Every RefreshPets (aura/stat
+        -- bursts, search keystrokes, toggle hover) used to
+        -- SetCreature the same mount/pet again. The key
+        -- clears when the model hides (tab/sheet close),
+        -- so returning reloads it. 1.4.59: the key also
+        -- carries the source, so summoning/dismissing the
+        -- selected companion reloads between the live
+        -- unit and the creature preview.
+        local modelKey = kind .. ":" ..
+            tostring(entry.creatureID) .. ":" ..
+            (useLivePet and "unit" or "creature")
         if F.petPreviewModelKey == modelKey and
             preview.model:IsShown() then
             modelShown = true
+            F.petPreviewSource = useLivePet and
+                "unit" or "creature"
         else
-            local ok = pcall(preview.model.SetCreature,
-                preview.model, entry.creatureID)
+            local ok, result
+            if useLivePet then
+                ok, result = pcall(preview.model.SetUnit,
+                    preview.model, "pet")
+                -- Some clients answer false when the unit
+                -- cannot be shown; fall back to the plain
+                -- creature preview then.
+                if ok and result == false and
+                    preview.model.SetCreature and
+                    tonumber(entry.creatureID) and
+                    tonumber(entry.creatureID) > 0 then
+                    useLivePet = false
+                    modelKey = kind .. ":" ..
+                        tostring(entry.creatureID) ..
+                        ":creature"
+                    ok = pcall(preview.model.SetCreature,
+                        preview.model, entry.creatureID)
+                end
+            else
+                ok = pcall(preview.model.SetCreature,
+                    preview.model, entry.creatureID)
+            end
             if ok then
                 F.petPreviewModelKey = modelKey
+                F.petPreviewSource = useLivePet and
+                    "unit" or "creature"
                 preview.model:Show()
                 if preview.model.SetFacing then
                     pcall(preview.model.SetFacing,
@@ -8910,6 +9034,14 @@ function F.UpdatePetPreview(entry, kind)
         preview.status:SetText((isMount and "Mount" or "Companion") ..
             " - Active")
         preview.status:SetTextColor(0.2, 1, 0.2)
+    elseif not isMount and
+        (tonumber(entry.creatureID) == 15698 or
+        tonumber(entry.creatureID) == 15705) then
+        -- The two Winter helpers preview white through
+        -- SetCreature with the HD patch; summoned, the
+        -- live-unit preview above shows them in color.
+        preview.status:SetText("Companion - Summon for color")
+        preview.status:SetTextColor(0.78, 0.72, 0.58)
     else
         preview.status:SetText(isMount and "Mount" or "Companion")
         preview.status:SetTextColor(0.78, 0.72, 0.58)
@@ -11918,7 +12050,9 @@ SlashCmdList["CHARFOREVER"] = function(msg)
     elseif msg == "debug" then
         F.Print("Version " .. VERSION .. " shown=" ..
             tostring(frame and frame:IsShown()) ..
-            " lockdown=" .. tostring(InCombatLockdown()))
+            " lockdown=" .. tostring(InCombatLockdown()) ..
+            " petPreviewSource=" ..
+            tostring(F.petPreviewSource))
         for _, slot in ipairs({ 13, 14, 19 }) do
             local overlay = secureUseButtons[slot]
             local plain = equipButtons[slot]
