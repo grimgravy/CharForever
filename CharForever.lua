@@ -1,15 +1,35 @@
--- CharForever 1.4.60
+-- CharForever 1.4.61
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.60"
+local VERSION = "1.4.61"
+-- 1.4.61 (Alan: no need for combat conditions the
+-- game already enforces -- audit them): the equip
+-- macros no longer carry [combat] / [nocombat]
+-- conditionals. The game itself only allows weapon
+-- swaps in combat and refuses armor/trinket/tabard/
+-- ammo equips there, so /equipslot needs no addon
+-- conditional to repeat that rule; the pooled
+-- item-string macros, the weapon-slot macro and the
+-- shared swap-row macros are now plain /equipslot.
+-- What stays is not the game rule but the client
+-- secure-frame rule: attributes/position/mouse of a
+-- secure overlay can only be preset out of combat
+-- (InCombatLockdown sync/preset guards), the
+-- cfcombat state driver + wrapped PreClick that arm
+-- the weapon-slot macro only in combat so plain
+-- click pickup and Alt flyout stay stock out of
+-- combat, and the pickup/socket/Place In Bags
+-- guards, because PickupInventoryItem from addon
+-- code in combat can lock the item -- the game
+-- refusing the swap does not prevent that lock.
 -- 1.4.60 (Alan: heirloom / any weapon in the off
 -- hand will not swap in combat from the panel): the
 -- pooled flyout macro that arms a weapon row in
 -- combat was keyed by item ID and ran
--- /equipslot [combat] <slot> <item NAME>. For the
+-- /equipslot <slot> <item NAME>. For the
 -- off hand that name lookup is ambiguous -- a
 -- one-hander (heirlooms included, quality 7 / item
 -- level 1) whose name matches the equipped main
@@ -19,7 +39,7 @@ local VERSION = "1.4.60"
 -- Pooled macros are now keyed by the full item
 -- string from the bag link (item:id:enchant:...,
 -- colons sanitized for the secure attribute name)
--- and run /equipslot [combat] <slot> item:...,
+-- and run /equipslot <slot> item:...,
 -- so the exact labelled off-hand weapon equips.
 -- The exact preset row still runs its bag
 -- coordinate macro, and plain slot click, Alt
@@ -714,7 +734,7 @@ end
 -- does not swap, and can leave the bag item locked/frozen
 -- until relog. EquipItemByName in combat only picks the
 -- item up (3.3.0 change). The working in-combat path is a
--- macro, /equipslot [combat] <slot> <bag> <bagSlot>, run
+-- macro, /equipslot <slot> <bag> <bagSlot>, run
 -- by a SecureActionButton whose attributes were preset OUT
 -- of combat (attributes, position, mouse and hit rect of a
 -- secure frame are all protected in combat).
@@ -735,8 +755,8 @@ end
 -- snippet arms the macro only for a plain left click in
 -- combat with the sheet/paperdoll shown; out of combat
 -- the same overlay forwards stock pickup/drag/link/dress
--- up/socket in its insecure PreClick, and the macro's
--- [combat] conditional is a no-op there anyway. Residual
+-- up/socket in its insecure PreClick, and the wrapped
+-- snippet no-ops the macro there anyway. Residual
 -- tradeoffs: hovering the slot spot while the sheet is
 -- closed hides the overlay until a modifier tap, a form
 -- change or combat end re-arms it, and moving/scaling the
@@ -826,18 +846,15 @@ end
 -- menu slot's cells; an overlapping cell overlay equips
 -- the labelled item via the menu slot's pooled macro;
 -- the not-armed / looted chat messages are removed.
-function F.SecureEquipMacro(slot, bag, bagSlot, combatOnly)
-    if combatOnly == "nocombat" then
-        -- Armor/trinket/tabard/ammo rows: never equip in
-        -- combat, even if the list was opened before
-        -- combat started and the secure macro is armed.
-        return "/equipslot [nocombat] " .. slot .. " " ..
-            bag .. " " .. bagSlot
-    end
-    if combatOnly then
-        return "/equipslot [combat] " .. slot .. " " .. bag ..
-            " " .. bagSlot
-    end
+function F.SecureEquipMacro(slot, bag, bagSlot)
+    -- No [combat]/[nocombat] conditional (1.4.61): the
+    -- game itself allows only weapon swaps in combat
+    -- and refuses armor/trinket/tabard/ammo equips
+    -- there, so the macro does not repeat that rule.
+    -- Which clicks reach this macro at all is decided
+    -- by the secure PreClick wraps / overlay sync,
+    -- which are client secure-frame mechanics, not
+    -- a second copy of the game's equip rule.
     return "/equipslot " .. slot .. " " .. bag .. " " .. bagSlot
 end
 
@@ -905,7 +922,7 @@ function F.SecureEquipPreClick(overlay)
         GetInventoryItemLink("player", overlay.targetSlot)
     if F.WeaponSwapLocked(overlay.targetSlot, overlay.bag,
         overlay.bagSlot) then
-        F.Print("Weapon swap is locked (global cooldown); " ..
+        F.Print("Item swap is locked (global cooldown); " ..
             "click again in a moment.")
     end
 end
@@ -917,14 +934,15 @@ function F.SecureEquipPostClick(overlay)
     if F.RefreshModel then F.RefreshModel() end
 end
 
-function F.CreateSecureEquipOverlay(name, plain, combatOnly,
+function F.CreateSecureEquipOverlay(name, plain, weaponSlotOverlay,
     rowSlot)
-    -- combatOnly: weapon-slot overlay. rowSlot: dedicated
+    -- weaponSlotOverlay: the slot overlay itself (armed
+    -- only in combat by its PreClick wrap). rowSlot: dedicated
     -- swap-list row overlay for that weapon slot. Both stay
     -- shown/mouse-armed (see the block comment above) and
     -- carry secure enter/state snippets; shared swap-list
     -- rows keep the old show/hide sync.
-    local armed = combatOnly or rowSlot
+    local armed = weaponSlotOverlay or rowSlot
     local template = armed and
         "SecureActionButtonTemplate, " ..
         "SecureHandlerStateTemplate, " ..
@@ -984,7 +1002,7 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
         if rowSlot and plain then
             overlay:SetFrameRef("row", plain)
         end
-        if combatOnly then
+        if weaponSlotOverlay then
             -- Hide the moment the mouse enters this spot
             -- while the sheet/paperdoll is not shown, so
             -- the faded armed overlay never eats a click
@@ -1106,7 +1124,7 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
                 end
             ]])
         end
-        if combatOnly and type(RegisterStateDriver) == "function" then
+        if weaponSlotOverlay and type(RegisterStateDriver) == "function" then
             RegisterStateDriver(overlay, "cfcombat",
                 "[combat] show; hide")
             RegisterStateDriver(overlay, "cfmod",
@@ -1116,9 +1134,9 @@ function F.CreateSecureEquipOverlay(name, plain, combatOnly,
             -- stance:3"): the 3.3.5 shapeshift conditional
             -- is form:n, never stance:n. Every macro
             -- conditional in this file was audited -- the
-            -- cfform driver below and the /equipslot
-            -- [combat] weapon macro (plain and Alt+left
-            -- click) use form/combat only, no stance.
+            -- cfform driver below uses form only, never
+            -- stance; equip macros carry no conditionals
+            -- at all since 1.4.61.
             RegisterStateDriver(overlay, "cfform",
                 "[form:1] 1; [form:2] 2; [form:3] 3; [form:4] 4; [form:5] 5; [form:6] 6; 0")
         end
@@ -1242,7 +1260,7 @@ end
 -- enter/click snippets keep a faded overlay from eating
 -- or acting on clicks behind a closed sheet/list.
 function F.SyncSecureEquipOverlay(overlay, plain, slot, bag,
-    bagSlot, link, visible, strata, level, combatOnly, armed)
+    bagSlot, link, visible, strata, level, armed)
     if not overlay then return false end
     if InCombatLockdown() then
         local matches = overlay.targetSlot == slot and
@@ -1273,18 +1291,17 @@ function F.SyncSecureEquipOverlay(overlay, plain, slot, bag,
     overlay:SetFrameStrata(strata or "TOOLTIP")
     overlay:SetFrameLevel(level or 1010)
     if bag and bagSlot and slot then
-        local macro = F.SecureEquipMacro(slot, bag, bagSlot,
-            combatOnly)
+        local macro = F.SecureEquipMacro(slot, bag, bagSlot)
         -- Plain and Alt left click equip/swap, on weapon
         -- slots and swap-list rows alike; Shift/Ctrl left
         -- clicks stay noop (Shift links, Ctrl dress up),
-        -- forwarded in PreClick. On a weapon slot the
-        -- macro is [combat]-only, so Alt+left out of
-        -- combat opens the swap/remove list in PreClick
-        -- and the macro no-ops; in combat Alt+left swaps.
-        -- The wrapped secure PreClick snippet re-arms or
-        -- no-ops type1/alt-type1 per click (sheet/list/
-        -- combat).
+        -- forwarded in PreClick. The macro itself carries
+        -- no combat conditional (1.4.61, the game enforces
+        -- weapon-only swaps in combat); on a weapon slot
+        -- the wrapped secure PreClick snippet arms
+        -- type1/alt-type1 only in combat, so Alt+left out
+        -- of combat opens the swap/remove list and plain
+        -- click picks the weapon up, stock-style.
         overlay:SetAttribute("type1", "macro")
         overlay:SetAttribute("macrotext1", macro)
         overlay:SetAttribute("alt-type1", "macro")
@@ -1451,7 +1468,7 @@ function F.SyncSecureWeaponButtons()
             F.SyncSecureEquipOverlay(overlay, plain, slot,
                 item and item.bag, item and item.bagSlot,
                 item and item.link, open and true or false,
-                "MEDIUM", 1001, true, true)
+                "MEDIUM", 1001, true)
         end
     end
     -- Keep the dedicated weapon swap-row presets fresh
@@ -1954,17 +1971,12 @@ function F.GetSwapRow(index)
     overlay:SetScript("PreClick", function(self, mouseButton)
         if F.IsPlainLeftClick(mouseButton) or
             F.IsAltLeftClick(mouseButton) then
-            if InCombatLockdown() and
-                not F.IsWeaponSlot(swapSlot) then
-                -- 1.4.55: the [nocombat] macro no-ops, so
-                -- say why and keep the list open, like
-                -- the plain row (EquipBagItem) and Place
-                -- In Bags; PostClick must not close it.
-                F.Print("You cannot change armor in " ..
-                    "combat. Weapons only.")
-            else
-                F.SecureEquipPreClick(self)
-            end
+            -- 1.4.61: no addon combat condition/message
+            -- here -- in combat the game itself refuses
+            -- an armor/trinket/tabard/ammo equip and
+            -- shows its own error; PostClick below only
+            -- keeps the list open on that refusal.
+            F.SecureEquipPreClick(self)
         elseif mouseButton == "LeftButton" and row.link then
             -- Modified clicks are secure noops; forward the
             -- stock bag actions (Shift link, Ctrl dress up).
@@ -2509,7 +2521,7 @@ function F.PresetWeaponSwapOverlays()
                         equipButtons[slot], slot,
                         slotOverlay.bag, slotOverlay.bagSlot,
                         slotOverlay.expectedLink, wasShown,
-                        "MEDIUM", 1001, true, true)
+                        "MEDIUM", 1001, true)
                 end
                 if slotOverlay then
                     for key in pairs(
@@ -2527,7 +2539,7 @@ function F.PresetWeaponSwapOverlays()
                         -- instance and swaps nothing.
                         slotOverlay:SetAttribute(
                             "cfn" .. key,
-                            "/equipslot [combat] " .. slot ..
+                            "/equipslot " .. slot ..
                             " " .. itemString)
                     end
                 end
@@ -2612,16 +2624,16 @@ function F.SyncSecureSwapButtons()
                     F.SyncSecureEquipOverlay(overlay, row,
                         swapSlot, row.bag, row.bagSlot,
                         row.link, false,
-                        "FULLSCREEN_DIALOG", 1010, "nocombat")
+                        "FULLSCREEN_DIALOG", 1010)
                 end
             else
-                -- [nocombat] macro: armor/trinket/tabard/
-                -- ammo rows never equip in combat, even
-                -- from a list opened before combat started.
+                -- Armor/trinket/tabard/ammo rows: plain
+                -- /equipslot macro; in combat the game
+                -- itself refuses the equip (1.4.61).
                 F.SyncSecureEquipOverlay(overlay, row, swapSlot,
                     row.bag, row.bagSlot, row.link,
                     visible and true or false,
-                    "FULLSCREEN_DIALOG", 1010, "nocombat")
+                    "FULLSCREEN_DIALOG", 1010)
             end
         end
     end
@@ -2656,7 +2668,7 @@ function F.SyncSecureSwapButtons()
                             row.link,
                             visible and true or false,
                             "FULLSCREEN_DIALOG", 1011,
-                            false, true)
+                            true)
                     end
                 else
                     overlay:SetAlpha(0)
@@ -3052,9 +3064,9 @@ end
 -- slot hover; this insecure code only opens the plain
 -- flyout and fades overlays (alpha), never Shows or
 -- re-arms a secure frame in combat. In combat armor /
--- trinket / tabard / ammo flyouts open too, but their
--- rows ([nocombat] macro + EquipBagItem guard) and
--- Place In Bags refuse with the weapons-only message.
+-- trinket / tabard / ammo flyouts open too; the game
+-- itself refuses their row equips in combat, and
+-- Place In Bags keeps its pickup-lock guard.
 function F.FlyoutDollVisible()
     if not (frame and frame:IsShown() and dollFrame and
         dollFrame:IsShown()) then
@@ -3739,7 +3751,7 @@ function F.CreateEquipButton(parent, slot, x, y)
     end
     if F.IsWeaponSlot(slot) then
         -- Armed secure weapon swap overlay: preset
-        -- /equipslot [combat] macro for the best bag
+        -- /equipslot macro for the best bag
         -- alternative, on plain and Alt left click. It
         -- stays shown/mouse-armed faded while the sheet
         -- is closed, so opening the sheet during combat
@@ -3749,8 +3761,9 @@ function F.CreateEquipButton(parent, slot, x, y)
         -- the closed sheet. Out of combat plain click/
         -- drag pickup, Shift link, Ctrl dressing room,
         -- Shift+right socket and Alt+left swap/remove
-        -- list forward here in PreClick (macro is
-        -- [combat] only); in combat plain or Alt left
+        -- list forward here in PreClick (wrapped snippet
+        -- arms the macro only in combat); in combat plain
+        -- or Alt left
         -- swaps the best alternative.
         local overlay = F.CreateSecureEquipOverlay(
             "CharForeverWeaponSlot" .. slot, button, true)

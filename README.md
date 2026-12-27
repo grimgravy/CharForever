@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.60
+Version: 1.4.61
 
 ## Install
 
@@ -101,7 +101,7 @@ Version: 1.4.60
 - Weapon swap in combat: plain or **Alt+left-click a weapon
   slot**
   (main hand, off hand or ranged) swaps in the best bag
-  alternative through a secure `/equipslot [combat]` button
+  alternative through a secure `/equipslot` button
   preset out of combat; plain-click again toggles back. The
   button stays armed (faded) while the sheet is closed, so
   opening the sheet during combat — in any form, e.g. bear —
@@ -880,6 +880,25 @@ Version: 1.4.60
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.61: combat-condition audit (Alan: the game
+  already enforces this). Equip macros no longer carry
+  [combat]/[nocombat] conditionals -- the game itself
+  allows only weapon swaps in combat and refuses
+  armor/trinket/tabard/ammo equips there, with its own
+  error. What stays is client secure-frame mechanics,
+  not the game rule: secure overlays are still preset
+  out of combat, the weapon-slot macro is still armed
+  only in combat by its secure PreClick wrap (so plain
+  click pickup and the Alt flyout stay stock out of
+  combat), and pickup/socket/Place In Bags keep their
+  guards because addon-code pickup in combat can lock
+  the item. Replace CharForever.lua AND CharForever.toc
+  (keep media/) and /reload.
+- 1.4.60: exact off-hand weapon swap in combat. The
+  pooled flyout macro is keyed by the full item string
+  from the bag link instead of the item name, so a
+  duplicate/heirloom one-hander equips into the off
+  hand instead of resolving to the main-hand instance.
 - 1.4.59: colored companion preview workaround. Father
   Winter's Helper and Winter's Little Helper preview
   white through SetCreature with the HD patch (the plain
