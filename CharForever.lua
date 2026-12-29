@@ -1,10 +1,32 @@
--- CharForever 1.4.61
+-- CharForever 1.4.62
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.61"
+local VERSION = "1.4.62"
+-- 1.4.62 (Alan photo: hover an item, close the
+-- character panel, the item tooltip stays floating
+-- over the world): GameTooltip is a separate
+-- UIParent frame, so hiding the sheet does not hide
+-- it and the slot OnLeave never fires when its
+-- parent window disappears under the mouse. A
+-- central stale-tooltip check now runs when the
+-- sheet, the swap flyout or the set-icon picker
+-- hides, after a tab switch / side-panel toggle,
+-- and at the end of a sheet refresh: if the tooltip
+-- owner is a CharForever frame (secure overlays
+-- resolve through their plain button, since the
+-- overlays themselves stay shown at alpha 0 on
+-- UIParent) and that owner is no longer visible,
+-- GameTooltip and the Shift-compare ShoppingTooltip
+-- hide with it. A tooltip owned by anything else
+-- (bags, action bars, other addons) or by a still
+-- visible CharForever button (tab, expand arrow,
+-- equipment slot during a weapon preset) is left
+-- alone. Closing the sheet also clears the hovered
+-- slot/arrow state, so a later Shift/Alt press
+-- cannot rebuild a tooltip for a closed sheet.
 -- 1.4.61 (Alan: no need for combat conditions the
 -- game already enforces -- audit them): the equip
 -- macros no longer carry [combat] / [nocombat]
@@ -382,6 +404,100 @@ local titlesChild, titlesEmptyText, currentTitleText
 local titleRows = {}
 local expandButton, expandText
 local modelButtonRow
+
+-- 1.4.62: hide GameTooltip (and the Shift-compare
+-- ShoppingTooltip) when its owner is a CharForever
+-- frame that just became invisible -- sheet closed
+-- while hovering an item (Alan photo), flyout Esc /
+-- click-outside while hovering a row, tab switch
+-- covering the paperdoll, side panel collapsed,
+-- picker closed, or a refresh hiding the hovered
+-- row. Hiding a parent window does not fire the
+-- child's OnLeave, and GameTooltip itself lives on
+-- UIParent, so without this the tooltip floats over
+-- the world until the mouse crosses another frame
+-- that owns one. Secure overlays are UIParent
+-- children that stay shown at alpha 0, so they
+-- resolve through plainButton: the plain slot/row/
+-- pet button inside the sheet is what went
+-- invisible. Tooltips owned by other frames, or by
+-- a CharForever button that is still visible (the
+-- tab just clicked, the expand arrow, an equipment
+-- slot while a weapon preset closes the flyout
+-- internally), are never touched.
+function F.HideStaleTooltip()
+    if not GameTooltip or not GameTooltip.GetOwner then
+        return
+    end
+    local owner = GameTooltip:GetOwner()
+    if not owner then return end
+    local effective = owner.plainButton or owner
+    local ours = false
+    local picker = _G["CharForeverSetIconPicker"]
+    local current = effective
+    while current do
+        if current == frame or
+            (picker and current == picker) then
+            ours = true
+            break
+        end
+        current = current.GetParent and
+            current:GetParent() or nil
+    end
+    local secureOwner = false
+    if not ours then
+        -- Belt and braces: a secure overlay whose
+        -- plainButton link is missing still counts as
+        -- ours, and it is stale once the sheet is gone.
+        local lists = {
+            secureUseButtons, secureWeaponButtons,
+            secureSwapButtons, F.securePetButtons,
+        }
+        for _, list in ipairs(lists) do
+            for _, overlay in pairs(list or {}) do
+                if overlay == owner then
+                    ours = true
+                    secureOwner = true
+                end
+            end
+        end
+        for _, rows in pairs(secureWeaponSwapButtons) do
+            for _, overlay in pairs(rows or {}) do
+                if overlay == owner then
+                    ours = true
+                    secureOwner = true
+                end
+            end
+        end
+        if ours and frame and frame:IsShown() and
+            effective.IsVisible and
+            effective:IsVisible() then
+            return
+        end
+    end
+    if ours and effective.IsVisible and
+        not effective:IsVisible() then
+        GameTooltip:Hide()
+        if ShoppingTooltip1 then
+            ShoppingTooltip1:Hide()
+        end
+        if ShoppingTooltip2 then
+            ShoppingTooltip2:Hide()
+        end
+    elseif ours and (owner ~= effective or secureOwner) and
+        (not frame or not frame:IsShown()) then
+        -- Secure overlay owner, sheet closed: the
+        -- overlay itself stays shown at alpha 0, so
+        -- its own visibility cannot decide this.
+        GameTooltip:Hide()
+        if ShoppingTooltip1 then
+            ShoppingTooltip1:Hide()
+        end
+        if ShoppingTooltip2 then
+            ShoppingTooltip2:Hide()
+        end
+    end
+end
 
 function F.Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd140CharForever:|r " .. msg)
@@ -1801,6 +1917,10 @@ function F.CloseSwapMenu()
     swapSlot = nil
     F.swapAltHover = false
     F.swapLeaveAt = nil
+    -- 1.4.62: a row tooltip must not outlive the
+    -- flyout; an equipment-slot tooltip (weapon
+    -- preset closing the menu internally) stays.
+    F.HideStaleTooltip()
 end
 
 -- Put whatever is on the cursor (usually the item that was
@@ -2073,6 +2193,9 @@ function F.CreateSwapMenu()
         swapSlot = nil
         F.swapAltHover = false
         F.swapLeaveAt = nil
+        -- 1.4.62: Esc / Alt toggle-close while hovering
+        -- a flyout row leaves no floating row tooltip.
+        F.HideStaleTooltip()
         if not F.presettingSwap then
             F.ScheduleSpecialFrameRestore()
         end
@@ -6693,6 +6816,10 @@ function F.RefreshAll(forcePanel)
     if currentTab == "pet" and F.RefreshActivePet then
         F.RefreshActivePet()
     end
+    -- 1.4.62: a refresh that hid the hovered row
+    -- (search filter, list shrink) takes its tooltip
+    -- with it; a still-visible owner keeps its own.
+    F.HideStaleTooltip()
 end
 
 -- The full-width Reputation, Skills, Currency and Pets views
@@ -6765,6 +6892,12 @@ function F.SelectTab(tab, keepSidePanel)
     end
     F.RefreshAll(true)
     F.SyncSecureUseButtons()
+    -- 1.4.62: switching to a full-width tab covers
+    -- the paperdoll; an equipment tooltip hovered at
+    -- that moment must not float over the list. The
+    -- clicked tab button is still visible, so its
+    -- own tooltip is kept.
+    F.HideStaleTooltip()
 end
 
 -- Expand/collapse arrow at the top right, under the close
@@ -6815,6 +6948,10 @@ end
 function F.ToggleSidePanel()
     -- Plain window: resize works in combat too.
     F.ApplySidePanel(not F.GetDB().sidePanelOpen)
+    -- 1.4.62: collapsing hides tabs/panels; only a
+    -- tooltip owned by one of those (not the expand
+    -- arrow just clicked) is stale.
+    F.HideStaleTooltip()
 end
 
 local scrollCounter = 0
@@ -7662,6 +7799,8 @@ function F.CreateSetIconPicker()
         end
     end)
     picker:SetScript("OnHide", function()
+        -- 1.4.62: no picker-owned tooltip outlives it.
+        F.HideStaleTooltip()
         if pickerNameBox then pickerNameBox:ClearFocus() end
         pickerRestoreAt = GetTime() + 0.2
         if pickerRestoreTimer then pickerRestoreTimer:Show() end
@@ -11106,6 +11245,10 @@ end
 function F.HideCharForever()
     if not frame then return end
     frame:Hide()
+    -- 1.4.62: frame OnHide already cleared a stale
+    -- tooltip; this also covers an already-hidden
+    -- sheet (OnHide does not fire again).
+    F.HideStaleTooltip()
 end
 
 function F.CreateMainFrame()
@@ -11328,6 +11471,24 @@ function F.CreateMainFrame()
     F.ApplySidePanel(F.GetDB().sidePanelOpen)
 
     frame:SetScript("OnHide", function()
+        -- 1.4.62 (Alan photo): closing the sheet while
+        -- hovering an item left its tooltip floating
+        -- over the world -- GameTooltip is not a child
+        -- of the sheet and the slot OnLeave does not
+        -- fire when the parent window hides. Clear a
+        -- CharForever-owned tooltip and the hover
+        -- state first, on every close path (C toggle,
+        -- close button, Esc via UISpecialFrames,
+        -- /charforever); other addons' tooltips and
+        -- the alpha-0 weapon preset (sheet was already
+        -- closed, owner still visible or not ours)
+        -- are untouched.
+        F.HideStaleTooltip()
+        hoveredEquipButton = nil
+        hoveredSwapArrow = nil
+        if F.SetSwapArrowsHighlighted then
+            F.SetSwapArrowsHighlighted(false)
+        end
         if F.presettingSwap then return end
         if F.altFlyoutWatcher then
             F.altFlyoutWatcher:Hide()

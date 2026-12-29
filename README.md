@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.61
+Version: 1.4.62
 
 ## Install
 
@@ -880,6 +880,19 @@ Version: 1.4.61
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.62: closing the character panel while
+  hovering an item no longer leaves the item tooltip
+  floating over the world (Alan's photo). The same
+  stale-tooltip cleanup covers the swap flyout
+  (Esc / click outside while hovering a row), tab
+  switches that cover the paperdoll, collapsing the
+  side panel, the set-icon picker, and refreshes
+  that hide the hovered row; tooltips owned by bags,
+  action bars or other addons are never touched.
+  Replace CharForever.lua AND CharForever.toc (keep
+  media/) and /reload, hover an equipped item, close
+  the panel with C, Esc and the close button, and
+  check the tooltip goes with it every time.
 - 1.4.61: combat-condition audit (Alan: the game
   already enforces this). Equip macros no longer carry
   [combat]/[nocombat] conditionals -- the game itself
