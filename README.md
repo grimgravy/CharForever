@@ -6,7 +6,7 @@ dark window, gold accents, paperdoll equipment columns around a
 3D model on the left, and a scrollable stats panel on the right.
 UI text is in English.
 
-Version: 1.4.62
+Version: 1.4.63
 
 ## Install
 
@@ -880,6 +880,24 @@ Version: 1.4.62
   cached, and secure enter/state snippets loop only
   their own slot's rows.
 
+- 1.4.63: spell item targeting on equipped items
+  works like stock (Alan's photo: use an Eternal
+  Belt Buckle, click the equipped belt -- it popped
+  "CharForever has been blocked from an action only
+  available to the Blizzard UI"). Every equipment
+  slot now carries a secure overlay with the
+  target-slot preset, so the secure handler applies
+  the buckle/enchant/armor kit/spellthread/stone to
+  the equipped item; right-click cancels targeting
+  like stock, and flyout rows target the labelled
+  bag item instead of equipping it first. Replace
+  CharForever.lua AND CharForever.toc (keep media/)
+  and /reload, use a buckle (or any item-target
+  spell) and left-click the equipped belt to apply
+  it, repeat and right-click a slot to cancel, and
+  check plain click pickup, Alt flyout, Shift link,
+  Ctrl dressing room, Shift+right socketing and
+  trinket/tabard right-click use still work.
 - 1.4.62: closing the character panel while
   hovering an item no longer leaves the item tooltip
   floating over the world (Alan's photo). The same

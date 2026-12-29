@@ -1,10 +1,53 @@
--- CharForever 1.4.62
+-- CharForever 1.4.63
 -- Character sheet in WoW Forever style for WoW 3.3.5a.
 -- Dark window, paperdoll + 3D model on the left, stats on
 -- the right, plus Sets, Titles, Skills, Pets, Reputation
 -- and Currency tabs.
 
-local VERSION = "1.4.62"
+local VERSION = "1.4.63"
+-- 1.4.63 (Alan photo: use an Eternal Belt Buckle,
+-- click the equipped belt, "CharForever has been
+-- blocked from an action only available to the
+-- Blizzard UI"): using the buckle (like an enchant,
+-- armor kit, spellthread or sharpening stone)
+-- leaves a spell waiting for an item target, and
+-- the plain belt slot answered that click with
+-- PickupInventoryItem from addon code -- protected
+-- while a spell targets an item, hence the block.
+-- Every non-weapon equipment slot now carries the
+-- same UIParent secure overlay trinkets/tabard
+-- already had (right-click use stays trinket/
+-- tabard only; other slots get a noop type2), with
+-- target-slot1 preset to the equipment slot and no
+-- target-bag, so the secure handler itself targets
+-- the pending spell at the equipped item
+-- (UseInventoryItem(slot) in secure code), exactly
+-- like BagForever's target-bag1/target-slot1 for
+-- bag items. Weapon slots preset the same
+-- target-slot1 on their existing overlay (macro
+-- still armed only in combat by its wrap, so an
+-- out-of-combat enchant/poison click targets the
+-- equipped weapon instead of picking it up).
+-- While a spell is targeting, insecure click/drag/
+-- Alt-flyout/Place In Bags paths all stand aside
+-- (never Pickup/SpellStopTargeting from addon
+-- code): left click is completed by the secure
+-- handler, right click cancels through a one-click
+-- secure type2="stop" restored in PostClick, and
+-- flyout rows disarm their equip macro for that
+-- click out of combat so the spell targets the
+-- labelled bag item instead of equipping it first.
+-- Tradeoffs, same family as the other overlays:
+-- closing/moving the sheet in combat leaves the
+-- faded slot overlays mouse-armed at the old spot
+-- until combat ends, opening it in combat after
+-- closing it out of combat leaves them mouse-
+-- disabled (plain slot underneath: targeting
+-- clicks there do nothing, Esc cancels, no block
+-- popup), and a targeting click on a weapon slot
+-- or weapon flyout row in combat still runs the
+-- preset swap macro first, because no attribute
+-- may be rewritten under combat lockdown.
 -- 1.4.62 (Alan photo: hover an item, close the
 -- character panel, the item tooltip stays floating
 -- over the world): GameTooltip is a separate
@@ -741,7 +784,17 @@ function F.SyncSecureUseButtons()
             button:SetFrameLevel(1000)
             button:SetAttribute("type1", nil)
             button:SetAttribute("alt-type1", ATTRIBUTE_NOOP or "")
-            button:SetAttribute("type2", "item")
+            -- 1.4.63: every non-weapon slot has this
+            -- overlay now, but right-click USE stays
+            -- trinket/tabard only; armor/ammo slots get
+            -- a noop type2. target-slot1 (no target-bag)
+            -- presets spell item targeting at the
+            -- equipped item for the secure handler.
+            button:SetAttribute("type2",
+                button.cfUseSlot and "item" or
+                (ATTRIBUTE_NOOP or ""))
+            button:SetAttribute("target-bag1", nil)
+            button:SetAttribute("target-slot1", button.slot)
             -- Plain right-click only uses the item, like
             -- stock: Shift+right-click opens gem socketing
             -- and Alt+left-click opens the swap/remove list
@@ -842,6 +895,65 @@ function F.IsAltLeftClick(mouseButton)
     return mouseButton == "LeftButton" and
         IsAltKeyDown() and not IsShiftKeyDown() and
         not IsControlKeyDown()
+end
+
+-- Spell item targeting (1.4.63, Eternal Belt Buckle):
+-- using a buckle/enchant/kit/stone leaves a spell
+-- waiting for an item click. Completing or cancelling
+-- that from addon code (PickupInventoryItem,
+-- UseInventoryItem, SpellStopTargeting) is protected
+-- and pops the blocked-action dialog, so every
+-- insecure path stands aside while targeting and the
+-- preset secure handler does the work: left click via
+-- target-slot1/target-bag1+target-slot1, right click
+-- via a one-click type2="stop" armed here in PreClick
+-- (out of combat only; attributes are protected in
+-- combat) and restored in PostClick.
+function F.SpellTargeting()
+    return SpellIsTargeting and SpellIsTargeting()
+end
+
+function F.ArmTargetingStop(overlay)
+    if not overlay or InCombatLockdown() then return end
+    overlay.cfTargetingStop = true
+    overlay:SetAttribute("type2", "stop")
+    for _, prefix in ipairs({ "shift-", "ctrl-", "alt-",
+        "alt-shift-", "ctrl-shift-", "alt-ctrl-",
+        "alt-ctrl-shift-" }) do
+        overlay:SetAttribute(prefix .. "type2", "stop")
+    end
+end
+
+function F.RestoreTargetingStop(overlay)
+    if not overlay or not overlay.cfTargetingStop then
+        return
+    end
+    overlay.cfTargetingStop = nil
+    if InCombatLockdown() then return end
+    local noop = ATTRIBUTE_NOOP or ""
+    overlay:SetAttribute("type2",
+        overlay.cfUseSlot and "item" or noop)
+    for _, prefix in ipairs({ "shift-", "ctrl-", "alt-",
+        "alt-shift-", "ctrl-shift-", "alt-ctrl-",
+        "alt-ctrl-shift-" }) do
+        overlay:SetAttribute(prefix .. "type2", noop)
+    end
+end
+
+-- Flyout row targeting: disarm the equip macro for
+-- this one click (out of combat) so the secure
+-- handler targets the pending spell at the labelled
+-- bag item instead of equipping it first and then
+-- targeting whatever swapped into that bag slot.
+-- PostClick restores via F.SyncSecureSwapButtons.
+function F.DisarmRowForTargeting(overlay, bag, bagSlot)
+    if not overlay or InCombatLockdown() then return end
+    local noop = ATTRIBUTE_NOOP or ""
+    overlay.cfTargetingClick = true
+    overlay:SetAttribute("type1", noop)
+    overlay:SetAttribute("alt-type1", noop)
+    overlay:SetAttribute("target-bag1", bag)
+    overlay:SetAttribute("target-slot1", bagSlot)
 end
 
 -- Secure weapon-swap overlays --------------------------------
@@ -1089,6 +1201,15 @@ function F.CreateSecureEquipOverlay(name, plain, weaponSlotOverlay,
     overlay.plainButton = plain
     overlay.slot = plain and plain.slot
     overlay.rowSlot = rowSlot
+    overlay.weaponSlotOverlay = weaponSlotOverlay and
+        true or nil
+    if weaponSlotOverlay and plain and plain.slot then
+        -- 1.4.63: spell item targeting (enchant,
+        -- poison, sharpening stone) on the equipped
+        -- weapon, completed by the secure handler.
+        overlay:SetAttribute("target-bag1", nil)
+        overlay:SetAttribute("target-slot1", plain.slot)
+    end
     overlay:SetWidth(38)
     overlay:SetHeight(38)
     overlay:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
@@ -1406,6 +1527,28 @@ function F.SyncSecureEquipOverlay(overlay, plain, slot, bag,
     end
     overlay:SetFrameStrata(strata or "TOOLTIP")
     overlay:SetFrameLevel(level or 1010)
+    -- 1.4.63: re-assert the targeting preset and the
+    -- noop right click (a one-click type2="stop" cancel
+    -- must never stick). Weapon slot: target the
+    -- equipped weapon; flyout row: the labelled bag
+    -- item (its macro is disarmed for that click in
+    -- PreClick, see F.DisarmRowForTargeting).
+    overlay:SetAttribute("type2", noop)
+    for _, prefix in ipairs({ "shift-", "ctrl-", "alt-",
+        "alt-shift-", "ctrl-shift-", "alt-ctrl-",
+        "alt-ctrl-shift-" }) do
+        overlay:SetAttribute(prefix .. "type2", noop)
+    end
+    if overlay.weaponSlotOverlay then
+        overlay:SetAttribute("target-bag1", nil)
+        overlay:SetAttribute("target-slot1", slot)
+    elseif bag and bagSlot then
+        overlay:SetAttribute("target-bag1", bag)
+        overlay:SetAttribute("target-slot1", bagSlot)
+    else
+        overlay:SetAttribute("target-bag1", nil)
+        overlay:SetAttribute("target-slot1", nil)
+    end
     if bag and bagSlot and slot then
         local macro = F.SecureEquipMacro(slot, bag, bagSlot)
         -- Plain and Alt left click equip/swap, on weapon
@@ -1785,6 +1928,16 @@ function F.RefreshEquipment()
 end
 
 function F.EquipClick(button, mouseButton)
+    -- 1.4.63: a spell waiting for an item target
+    -- (Eternal Belt Buckle, enchant, kit, stone)
+    -- wins over every slot click. Insecure code must
+    -- not pickup/socket/link/flyout here -- pickup
+    -- while targeting is the blocked-action popup.
+    -- The secure overlay handler completes (left) or
+    -- cancels (right, type2="stop") the targeting;
+    -- on a plain slot with no live overlay the click
+    -- simply does nothing and Esc cancels, like stock.
+    if F.SpellTargeting() then return end
     local slot = button.slot
     -- Paperdoll matrix, exact modifiers: Shift+right-
     -- click sockets gems, Shift+left-click links in chat,
@@ -1947,6 +2100,7 @@ end
 -- Only runs while that bag slot still holds the item we
 -- meant to equip.
 function F.PickupEquipBagItem(bag, bagSlot, slot, link)
+    if F.SpellTargeting() then return false end
     if not bag or not bagSlot then return false end
     if link and GetContainerItemLink(bag, bagSlot) ~= link then
         return false
@@ -2057,6 +2211,9 @@ function F.GetSwapRow(index)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     row:RegisterForClicks("AnyUp")
     row:SetScript("OnClick", function(self, mouseButton)
+        -- 1.4.63: spell item targeting stands aside
+        -- (secure overlay completes/cancels it).
+        if F.SpellTargeting() then return end
         -- Bag-item matrix, exact modifiers: plain or Alt
         -- left click equips into the swap slot, Shift+left
         -- links, Ctrl+left dresses up, right/other clicks
@@ -2089,6 +2246,18 @@ function F.GetSwapRow(index)
         GameTooltip:Hide()
     end)
     overlay:SetScript("PreClick", function(self, mouseButton)
+        if F.SpellTargeting() then
+            -- 1.4.63: left targets the labelled bag
+            -- item (macro disarmed for this click),
+            -- right cancels like stock.
+            if mouseButton == "LeftButton" then
+                F.DisarmRowForTargeting(self, row.bag,
+                    row.bagSlot)
+            elseif mouseButton == "RightButton" then
+                F.ArmTargetingStop(self)
+            end
+            return
+        end
         if F.IsPlainLeftClick(mouseButton) or
             F.IsAltLeftClick(mouseButton) then
             -- 1.4.61: no addon combat condition/message
@@ -2111,6 +2280,18 @@ function F.GetSwapRow(index)
         end
     end)
     overlay:SetScript("PostClick", function(self, mouseButton)
+        if self.cfTargetingClick or
+            self.cfTargetingStop then
+            -- 1.4.63: targeting click done; restore
+            -- the equip macro / noop right click and
+            -- keep the flyout open.
+            self.cfTargetingClick = nil
+            F.RestoreTargetingStop(self)
+            if not InCombatLockdown() then
+                F.SyncSecureSwapButtons()
+            end
+            return
+        end
         if F.IsPlainLeftClick(mouseButton) or
             F.IsAltLeftClick(mouseButton) then
             if InCombatLockdown() and
@@ -2239,6 +2420,9 @@ function F.CreateSwapMenu()
         GameTooltip:Hide()
     end)
     swapPlaceButton:SetScript("OnClick", function()
+        -- 1.4.63: never pickup while a spell targets
+        -- an item (blocked-action popup).
+        if F.SpellTargeting() then return end
         local slot = swapSlot
         if not slot then return end
         if not GetInventoryItemLink("player", slot) then
@@ -2418,6 +2602,24 @@ function F.CreateSwapMenu()
             end)
             overlay:SetScript("PreClick",
                 function(self, mouseButton)
+                    if F.SpellTargeting() then
+                        -- 1.4.63: out of combat, disarm
+                        -- the row macro for this click
+                        -- so the spell targets the
+                        -- labelled bag weapon; right
+                        -- click cancels. In combat no
+                        -- attribute may change, so the
+                        -- preset swap still runs first
+                        -- (documented tradeoff).
+                        if mouseButton == "LeftButton" then
+                            F.DisarmRowForTargeting(self,
+                                row.bag, row.bagSlot)
+                        elseif mouseButton ==
+                            "RightButton" then
+                            F.ArmTargetingStop(self)
+                        end
+                        return
+                    end
                     if not (swapMenu and swapMenu:IsShown() and
                         F.IsWeaponSlot(swapSlot)) then
                         return
@@ -2453,6 +2655,15 @@ function F.CreateSwapMenu()
                 end)
             overlay:SetScript("PostClick",
                 function(self, mouseButton)
+                    if self.cfTargetingClick or
+                        self.cfTargetingStop then
+                        self.cfTargetingClick = nil
+                        F.RestoreTargetingStop(self)
+                        if not InCombatLockdown() then
+                            F.SyncSecureSwapButtons()
+                        end
+                        return
+                    end
                     if (F.IsPlainLeftClick(mouseButton) or
                         F.IsAltLeftClick(mouseButton)) and
                         RowMatches() then
@@ -3207,7 +3418,10 @@ function F.OpenAltSwapMenu(slot)
     if not slot or F.presettingSwap or not swapMenu then
         return false
     end
-    if not F.FlyoutDollVisible() or CursorHasItem() then
+    if not F.FlyoutDollVisible() or CursorHasItem() or
+        F.SpellTargeting() then
+        -- 1.4.63: no Alt flyout while a spell waits
+        -- for an item click (buckle/enchant/stone).
         return false
     end
     if F.altFlyoutSuppressedSlot == slot then
@@ -3544,14 +3758,21 @@ end
 
 
 function F.CreateEquipButton(parent, slot, x, y)
-    -- Every slot is a plain button. Trinket (13/14) and
-    -- tabard (19) slots also get a secure action button
-    -- overlay (created below, parent UIParent, positioned
-    -- over this slot out of combat): right-click uses
-    -- the equipped item through the secure handler
-    -- (type2="item" + slot attribute, no bag, so the secure
-    -- code calls UseInventoryItem(slot)), which works in
-    -- combat and never triggers a blocked-action error.
+    -- Every slot is a plain button. Every non-weapon
+    -- slot also gets a secure action button overlay
+    -- (created below, parent UIParent, positioned over
+    -- this slot out of combat): on trinket (13/14) and
+    -- tabard (19) slots right-click uses the equipped
+    -- item through the secure handler (type2="item" +
+    -- slot attribute, no bag, so the secure code calls
+    -- UseInventoryItem(slot)), and on every slot the
+    -- preset target-slot1 lets the secure handler
+    -- complete spell item targeting (Eternal Belt
+    -- Buckle, enchant, kit, stone; 1.4.63) on the
+    -- equipped item, which works in combat and never
+    -- triggers a blocked-action error. Weapon slots
+    -- carry the same target preset on their existing
+    -- swap overlay below.
     -- Keeping the secure buttons out of the main window is
     -- what lets the sheet open/close during combat: a
     -- window containing secure children cannot be shown or
@@ -3602,6 +3823,21 @@ function F.CreateEquipButton(parent, slot, x, y)
     highlight:SetBlendMode("ADD")
 
     local function EquipButtonClick(self, mouseButton)
+        if F.SpellTargeting() then
+            -- 1.4.63: left click is completed by the
+            -- secure handler's target-slot1 preset;
+            -- right click cancels like stock through a
+            -- one-click type2="stop" (restored in the
+            -- overlay PostClick). Plain-slot fallback
+            -- (overlay stale/mouse-disabled in combat)
+            -- does nothing: no pickup, no block popup,
+            -- Esc cancels.
+            if mouseButton == "RightButton" and
+                self ~= button then
+                F.ArmTargetingStop(self)
+            end
+            return
+        end
         if mouseButton == "RightButton" and IsShiftKeyDown() and
             not IsAltKeyDown() and not IsControlKeyDown() then
             -- Gem socketing (see F.EquipClick): works from
@@ -3645,6 +3881,7 @@ function F.CreateEquipButton(parent, slot, x, y)
     -- slots in combat keep the secure macro swap on the
     -- click; armor in combat still just warns.
     local function EquipMouseDown(self, mouseButton)
+        if F.SpellTargeting() then return end
         if not F.IsAltLeftClick(mouseButton) then return end
         if F.IsWeaponSlot(slot) and InCombatLockdown() and
             self ~= button then
@@ -3656,6 +3893,7 @@ function F.CreateEquipButton(parent, slot, x, y)
     end
     button:SetScript("OnMouseDown", EquipMouseDown)
     local function EquipDragStart(self)
+        if F.SpellTargeting() then return end
         -- Drag pickup is plain left only, like stock;
         -- Shift/Ctrl/Alt are click actions, not drags.
         if IsAltKeyDown() or IsShiftKeyDown() or
@@ -3676,6 +3914,7 @@ function F.CreateEquipButton(parent, slot, x, y)
         PickupInventoryItem(self.slot)
     end
     local function EquipReceiveDrag(self)
+        if F.SpellTargeting() then return end
         if InCombatLockdown() then
             if F.IsWeaponSlot(self.slot) then
                 F.Print("In combat, hold Alt over the " ..
@@ -3710,7 +3949,8 @@ function F.CreateEquipButton(parent, slot, x, y)
             -- toggle-close suppression for it.
             F.altFlyoutSuppressedSlot = nil
         end
-        if F.IsAltOnly() and F.OpenAltSwapMenu and
+        if F.IsAltOnly() and not F.SpellTargeting() and
+            F.OpenAltSwapMenu and
             F.OpenAltSwapMenu(self.slot) then
             GameTooltip:Hide()
             if ShoppingTooltip1 then
@@ -3806,7 +4046,7 @@ function F.CreateEquipButton(parent, slot, x, y)
     -- re-runs the secure snippet tainted (1.4.32 freeze).
     button.cfEnter = EquipEnter
     equipButtons[slot] = button
-    if isUseSlot then
+    if not F.IsWeaponSlot(slot) then
         -- Secure overlay, parented to UIParent (not the
         -- window) and deliberately NOT anchored to the
         -- plain slot: an anchor into the window would make
@@ -3822,9 +4062,16 @@ function F.CreateEquipButton(parent, slot, x, y)
             "CharForeverUseSlot" .. slot, UIParent,
             "SecureActionButtonTemplate")
         local noop = ATTRIBUTE_NOOP or ""
+        overlay.cfUseSlot = isUseSlot and true or nil
         overlay:SetAttribute("type1", nil)
         overlay:SetAttribute("alt-type1", noop)
-        overlay:SetAttribute("type2", "item")
+        -- Right-click use is trinket/tabard only;
+        -- other slots noop. target-slot1 presets spell
+        -- item targeting at the equipped item (1.4.63).
+        overlay:SetAttribute("type2",
+            isUseSlot and "item" or noop)
+        overlay:SetAttribute("target-bag1", nil)
+        overlay:SetAttribute("target-slot1", slot)
         -- Plain right-click only uses the item:
         -- Shift+right-click sockets gems and Alt+left-
         -- click opens the swap/remove list in PreClick;
@@ -3863,6 +4110,11 @@ function F.CreateEquipButton(parent, slot, x, y)
         -- handling runs in PreClick, hover/drag share the
         -- plain slot handlers.
         overlay:SetScript("PreClick", EquipButtonClick)
+        overlay:SetScript("PostClick", function(self)
+            -- 1.4.63: restore type2 after a one-click
+            -- targeting cancel (type2="stop").
+            F.RestoreTargetingStop(self)
+        end)
         overlay:SetScript("OnMouseDown", EquipMouseDown)
         overlay:SetScript("OnDragStart", EquipDragStart)
         overlay:SetScript("OnReceiveDrag", EquipReceiveDrag)
@@ -3893,6 +4145,18 @@ function F.CreateEquipButton(parent, slot, x, y)
         overlay.slot = slot
         overlay:RegisterForDrag("LeftButton")
         overlay:SetScript("PreClick", function(self, mouseButton)
+            if F.SpellTargeting() then
+                -- 1.4.63: out of combat the wrap noops
+                -- the macro and target-slot1 completes
+                -- the targeting on the equipped weapon;
+                -- right click cancels. In combat the
+                -- preset swap macro still runs first
+                -- (no attribute may change there).
+                if mouseButton == "RightButton" then
+                    F.ArmTargetingStop(self)
+                end
+                return
+            end
             if not (frame and frame:IsShown()) then
                 return
             end
@@ -3909,6 +4173,10 @@ function F.CreateEquipButton(parent, slot, x, y)
             end
         end)
         overlay:SetScript("PostClick", function(self, mouseButton)
+            if self.cfTargetingStop then
+                F.RestoreTargetingStop(self)
+                return
+            end
             if (F.IsPlainLeftClick(mouseButton) or
                 F.IsAltLeftClick(mouseButton)) and
                 InCombatLockdown() and self.expectedLink and
@@ -6540,6 +6808,11 @@ function F.UnequipSlot(slot)
 end
 
 function F.EquipSelectedSet()
+    if F.SpellTargeting() then
+        F.Print("Finish or cancel the item targeting " ..
+            "first (Esc cancels).")
+        return
+    end
     if F.UseEquipmentManager() then
         local entry = F.GetSelectedDisplayedSet()
         if not entry then
@@ -12227,7 +12500,7 @@ SlashCmdList["CHARFOREVER"] = function(msg)
             " lockdown=" .. tostring(InCombatLockdown()) ..
             " petPreviewSource=" ..
             tostring(F.petPreviewSource))
-        for _, slot in ipairs({ 13, 14, 19 }) do
+        for _, slot in ipairs({ 6, 13, 14, 19 }) do
             local overlay = secureUseButtons[slot]
             local plain = equipButtons[slot]
             if overlay and plain then
